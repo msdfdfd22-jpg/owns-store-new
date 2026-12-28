@@ -87,3 +87,34 @@ body{animation:productEnter .48s ease both}
 .product-nav nav a:hover{color:#fff;transform:translateY(-1px)}
 .product-nav nav a:hover:after{width:100%;left:0}
 @media(max-width:760px){.product-nav{height:62px}.product-nav nav{display:none}}
+
+
+/* OWNS FIX - Product images visibility */
+.hero-visual,
+.hero-visual.product-reveal,
+.hero-visual.product-reveal.shown {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  display: flex !important;
+}
+
+.hero-visual img,
+.gallery img,
+.brand img {
+  display: block !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+.hero-visual img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: relative;
+  z-index: 3;
+}
+
+.visual-shade {
+  pointer-events: none;
+}
