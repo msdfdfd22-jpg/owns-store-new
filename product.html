@@ -20,7 +20,7 @@
 <header class="product-nav">
   <div class="nav-inner">
     <a class="brand" href="index.html">
-      <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store/main/owns-logo.webp" alt="OWNS">
+      <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store-new/main/owns-logo.webp" alt="OWNS">
       <span>OWNS</span>
     </a>
 
@@ -42,7 +42,20 @@
 
     <div class="product-copy">
 
-      <span class="status-pill"><i></i> Undetected</span>
+      <div id="ownsProductInfo" class="owns-product-info">
+        <div class="owns-product-status">
+          <span id="ownsPublicStatus" class="owns-status-badge">
+            Loading status...
+          </span>
+        </div>
+
+        <div class="owns-product-updates">
+          <h4>Latest Updates</h4>
+          <div id="ownsPublicUpdates">
+            <p class="owns-no-updates">Loading updates...</p>
+          </div>
+        </div>
+      </div>
 
       <p class="kicker">OWNS STORE / PRODUCT ORDER</p>
 
@@ -101,13 +114,11 @@
         Selected price: <b id="priceValue">24 SAR</b>
       </p>
 
-      <!-- Checkout is created here by product.js -->
-
     </div>
 
     <div class="hero-visual">
       <div class="purple-mark"></div>
-      <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store/main/rob-run-owns.png" alt="Rob Run product image">
+      <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store-new/main/rob-run-owns.png" alt="Rob Run product image">
       <div class="visual-shade"></div>
       <span class="visual-caption">OWN YOUR EXPERIENCE</span>
     </div>
@@ -133,7 +144,7 @@
 
     <article>
       <small>AVAILABILITY</small>
-      <b class="available">Undetected</b>
+      <b id="ownsDetailStatus" class="available">Loading...</b>
     </article>
   </div>
 </section>
@@ -142,7 +153,7 @@
 
 <footer>
   <a class="brand" href="index.html">
-    <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store/main/owns-logo.webp" alt="">
+    <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store-new/main/owns-logo.webp" alt="">
     <span>OWNS</span>
   </a>
 
@@ -151,7 +162,6 @@
   <a href="index.html#store">Store ↑</a>
 </footer>
 
-<!-- Important: account.js must load before product.js -->
 <script src="config.js"></script>
 <script src="account.js"></script>
 <script src="product.js"></script>
