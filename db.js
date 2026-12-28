@@ -39,8 +39,24 @@ CREATE TABLE IF NOT EXISTS orders (
   expires_at TEXT,
   discord_message_id TEXT
 );
+
+CREATE TABLE IF NOT EXISTS product_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  product_name TEXT NOT NULL DEFAULT 'Rob Run',
+  status TEXT NOT NULL DEFAULT 'online',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS product_updates (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  discord_sent INTEGER NOT NULL DEFAULT 0
+);
 `);
 
+// إضافة user_id للطلبات القديمة إذا لم يكن موجوداً
 const columns = db.prepare('PRAGMA table_info(orders)').all();
 const hasUserId = columns.some(column => column.name === 'user_id');
 
@@ -48,12 +64,23 @@ if (!hasUserId) {
   db.exec('ALTER TABLE orders ADD COLUMN user_id TEXT REFERENCES users(id)');
 }
 
+// إنشاء إعدادات المنتج الافتراضية دون استبدال الإعدادات الموجودة
+db.prepare(`
+  INSERT OR IGNORE INTO product_settings
+  (id, product_name, status, updated_at)
+  VALUES (1, 'Rob Run', 'online', ?)
+`).run(new Date().toISOString());
+
+// فهارس الطلبات
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_orders_user
 ON orders(discord_id, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_orders_user_id
 ON orders(user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_product_updates_created
+ON product_updates(created_at DESC);
 `);
 
 module.exports = db;
