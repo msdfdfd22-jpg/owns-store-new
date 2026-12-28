@@ -1,663 +1,434 @@
 
- // OWNS checkout client — OWNS username/password accounts.
 (() => {
+  'use strict';
+
   const API = (window.OWNS_CONFIG?.API_BASE_URL || '').replace(/\/$/, '');
 
   let selectedPrice = 24;
   let selectedName = '1 day';
   let quantity = 1;
-  let token = sessionStorage.getItem('owns_token') || '';
+  let pendingCheckout = false;
 
-  const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
+
+  const productCopy = document.querySelector('.product-copy');
   const priceValue = $('priceValue');
+  const quantityValue = $('quantity');
+  const buyNow = $('buyNow');
+  const addCart = $('addCart');
+  const minus = $('minus');
+  const plus = $('plus');
 
-  const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[c]));
+  if (!productCopy) return;
 
-  const notice = (message, type = 'info') => {
-    let box = $('ownsNotice');
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[char]);
+  }
 
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'ownsNotice';
-      box.className = 'owns-notice';
-      document.querySelector('.product-copy').append(box);
+  function getToken() {
+    return window.OWNS_ACCOUNT?.getToken?.() || '';
+  }
+
+  function showNotice(message, type = 'info') {
+    noticeBox.textContent = message;
+    noticeBox.className = `owns-checkout-notice ${type}`;
+    noticeBox.hidden = false;
+  }
+
+  const styles = document.createElement('style');
+  styles.textContent = `
+    .owns-checkout-panel {
+      margin-top: 25px;
+      padding: 24px;
+      border: 1px solid rgba(160,100,255,.3);
+      border-radius: 18px;
+      background: rgba(18,15,29,.95);
+      display: none;
     }
 
-    box.textContent = message;
-    box.dataset.type = type;
-    box.hidden = false;
-  };
-
-  const api = async (path, options = {}) => {
-    if (!API) {
-      throw new Error('The OWNS API address has not been configured yet.');
+    .owns-checkout-panel.open {
+      display: block;
+      animation: ownsCheckoutIn .3s ease;
     }
 
-    const headers = { ...(options.headers || {}) };
-
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    @keyframes ownsCheckoutIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
-    const response = await fetch(API + path, {
-      ...options,
-      headers,
-      credentials: 'omit',
-      cache: 'no-store'
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(data.error || 'Request failed.');
+    .owns-checkout-panel h2 {
+      margin: 0 0 10px;
+      color: #fff;
+      font-size: 23px;
     }
 
-    return data;
-  };
-
-  const style = document.createElement('style');
-
-  style.textContent = `
-    .owns-notice {
-      margin:14px 0;
-      padding:13px 16px;
-      border:1px solid #5b42a5;
-      border-radius:12px;
-      background:#171326;
-      color:#eee;
-      font-size:14px
+    .owns-checkout-panel p {
+      color: #aaa;
+      line-height: 1.7;
     }
 
-    .owns-notice[data-type=error] {
-      border-color:#a84358;
-      background:#28141b
+    .owns-checkout-panel label {
+      display: block;
+      margin: 16px 0 7px;
+      color: #ddd;
+      font-size: 13px;
     }
 
-    .owns-panel {
-      margin:18px 0;
-      padding:20px;
-      border:1px solid #393044;
-      border-radius:16px;
-      background:#100f18;
-      color:#f7f4ff
+    .owns-checkout-panel input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 13px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,.13);
+      background: #100e18;
+      color: white;
+      outline: none;
     }
 
-    .owns-panel h3 {
-      margin:0 0 14px
+    .owns-checkout-panel input:focus {
+      border-color: #a46bff;
     }
 
-    .owns-panel input,
-    .owns-panel button {
-      font:inherit
+    .owns-bank-details {
+      margin: 18px 0;
+      padding: 16px;
+      border-radius: 12px;
+      background: rgba(145,85,255,.09);
+      border: 1px solid rgba(145,85,255,.2);
     }
 
-    .owns-panel input[type=text],
-    .owns-panel input[type=password],
-    .owns-panel input[type=file] {
-      display:block;
-      width:100%;
-      box-sizing:border-box;
-      margin:8px 0 14px;
-      padding:12px;
-      border:1px solid #494154;
-      border-radius:10px;
-      background:#090910;
-      color:#fff
+    .owns-bank-details div {
+      margin: 9px 0;
+      color: #ddd;
+      overflow-wrap: anywhere;
     }
 
-    .owns-panel input:focus {
-      outline:none;
-      border-color:#9564ed
+    .owns-bank-details strong {
+      color: #fff;
     }
 
-    .owns-panel button {
-      padding:12px 18px;
-      border:0;
-      border-radius:10px;
-      background:#8656e8;
-      color:white;
-      cursor:pointer
+    .owns-checkout-total {
+      margin: 18px 0;
+      font-size: 19px;
+      color: white;
     }
 
-    .owns-panel button:disabled {
-      opacity:.6;
-      cursor:not-allowed
+    .owns-checkout-submit {
+      width: 100%;
+      margin-top: 18px;
+      padding: 14px;
+      border: 0;
+      border-radius: 10px;
+      background: linear-gradient(110deg,#8750ed,#bd75ff);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
     }
 
-    .owns-panel .order {
-      padding:12px 0;
-      border-top:1px solid #30283d
+    .owns-checkout-submit:disabled {
+      opacity: .55;
+      cursor: not-allowed;
     }
 
-    .owns-panel small {
-      color:#b8afc8
+    .owns-checkout-notice {
+      margin-top: 15px;
+      padding: 13px;
+      border-radius: 10px;
+      line-height: 1.6;
+      font-size: 14px;
     }
 
-    .owns-panel .owns-auth-tabs {
-      display:flex;
-      gap:10px;
-      margin:15px 0
+    .owns-checkout-notice[hidden] {
+      display: none;
     }
 
-    .owns-panel .owns-auth-tabs button {
-      flex:1;
-      background:#211b2d;
-      border:1px solid #494154
+    .owns-checkout-notice.info {
+      background: rgba(125,90,255,.12);
+      color: #d7c5ff;
     }
 
-    .owns-panel .owns-auth-tabs button.active {
-      background:#8656e8;
-      border-color:#8656e8
+    .owns-checkout-notice.success {
+      background: rgba(40,190,120,.12);
+      color: #83e6b3;
     }
 
-    .owns-panel label {
-      display:block;
-      margin:12px 0;
-      font-size:14px
-    }
-
-    .owns-panel a {
-      color:#b99aff;
-      overflow-wrap:anywhere
-    }
-
-    .owns-hidden {
-      display:none!important
+    .owns-checkout-notice.error {
+      background: rgba(255,65,90,.12);
+      color: #ff9aa8;
     }
   `;
+  document.head.appendChild(styles);
 
-  document.head.append(style);
+  const checkoutPanel = document.createElement('section');
+  checkoutPanel.className = 'owns-checkout-panel';
+  checkoutPanel.id = 'ownsCheckout';
 
-  const panel = document.createElement('section');
-  panel.id = 'ownsAccount';
-  panel.className = 'owns-panel';
+  checkoutPanel.innerHTML = `
+    <h2>Complete your order</h2>
+    <p>Enter your details and upload your bank transfer receipt.</p>
 
-  document.querySelector('.product-copy').append(panel);
+    <div class="owns-bank-details">
+      <div>Bank: <strong id="ownsBankName"></strong></div>
+      <div>Account name: <strong id="ownsBankAccount"></strong></div>
+      <div>IBAN: <strong id="ownsBankIban"></strong></div>
+    </div>
 
-  // Login and registration screen
-  function renderSignedOut(mode = 'login') {
-    token = '';
-    window.OWNS_USER = null;
+    <form id="ownsOrderForm">
+      <label for="ownsFullName">Full name</label>
+      <input
+        id="ownsFullName"
+        name="full_name"
+        type="text"
+        maxlength="100"
+        autocomplete="name"
+        placeholder="Enter your full name"
+        required
+      >
 
-    panel.innerHTML = `
-      <h3>OWNS Account</h3>
+      <label for="ownsReceipt">Transfer receipt</label>
+      <input
+        id="ownsReceipt"
+        name="receipt"
+        type="file"
+        accept=".jpg,.jpeg,.png,.webp,.pdf"
+        required
+      >
 
-      <p>Create an account or sign in to purchase and track your orders.</p>
-
-      <div class="owns-auth-tabs">
-        <button type="button" id="ownsLoginTab"
-          class="${mode === 'login' ? 'active' : ''}">
-          Sign In
-        </button>
-
-        <button type="button" id="ownsRegisterTab"
-          class="${mode === 'register' ? 'active' : ''}">
-          Create Account
-        </button>
+      <div class="owns-checkout-total">
+        Total: <strong id="ownsTotal"></strong>
       </div>
 
-      <form id="ownsAuthForm">
+      <button class="owns-checkout-submit" id="ownsSubmit" type="submit">
+        Submit order
+      </button>
+    </form>
+  `;
 
-        <label>
-          Username
-          <input
-            id="ownsUsername"
-            type="text"
-            minlength="3"
-            maxlength="24"
-            pattern="[A-Za-z0-9_]{3,24}"
-            autocomplete="username"
-            placeholder="Your username"
-            required
-          >
-        </label>
+  const noticeBox = document.createElement('div');
+  noticeBox.className = 'owns-checkout-notice';
+  noticeBox.hidden = true;
 
-        <label>
-          Password
-          <input
-            id="ownsPassword"
-            type="password"
-            minlength="8"
-            maxlength="72"
-            autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"
-            placeholder="Your password"
-            required
-          >
-        </label>
+  productCopy.appendChild(noticeBox);
+  productCopy.appendChild(checkoutPanel);
 
-        ${mode === 'register' ? `
-          <label>
-            Confirm Password
-            <input
-              id="ownsConfirmPassword"
-              type="password"
-              minlength="8"
-              maxlength="72"
-              autocomplete="new-password"
-              placeholder="Confirm your password"
-              required
-            >
-          </label>
-        ` : ''}
+  const bankName = $('ownsBankName');
+  const bankAccount = $('ownsBankAccount');
+  const bankIban = $('ownsBankIban');
 
-        <button id="ownsAuthSubmit" type="submit">
-          ${mode === 'login' ? 'Sign In' : 'Create Account'}
-        </button>
+  bankName.textContent = window.OWNS_CONFIG?.BANK_NAME || 'Not configured';
+  bankAccount.textContent = window.OWNS_CONFIG?.BANK_ACCOUNT_NAME || 'Not configured';
+  bankIban.textContent = window.OWNS_CONFIG?.BANK_IBAN || 'Not configured';
 
-      </form>
+  function updateTotal() {
+    if (priceValue) {
+      priceValue.textContent = `${selectedPrice * quantity} SAR`;
+    }
 
-      <small>
-        No email or phone number required.
-      </small>
-    `;
+    if (quantityValue) {
+      quantityValue.textContent = quantity;
+    }
 
-    $('ownsLoginTab').onclick = () => renderSignedOut('login');
-    $('ownsRegisterTab').onclick = () => renderSignedOut('register');
-
-    $('ownsAuthForm').onsubmit = async e => {
-      e.preventDefault();
-
-      if (!API) {
-        notice('Configure API_BASE_URL in config.js first.', 'error');
-        return;
-      }
-
-      const username = $('ownsUsername').value.trim();
-      const password = $('ownsPassword').value;
-      const isRegister = mode === 'register';
-
-      if (isRegister && password !== $('ownsConfirmPassword').value) {
-        notice('Passwords do not match.', 'error');
-        return;
-      }
-
-      const button = $('ownsAuthSubmit');
-      button.disabled = true;
-      button.textContent = 'Please wait…';
-
-      try {
-        const result = await api(
-          isRegister ? '/api/auth/register' : '/api/auth/login',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-          }
-        );
-
-        token = result.token;
-        sessionStorage.setItem('owns_token', token);
-        window.OWNS_USER = result.user;
-
-        renderCheckout();
-
-        notice(
-          isRegister
-            ? 'Your OWNS account has been created successfully.'
-            : 'Welcome back! You are now signed in.',
-          'success'
-        );
-
-      } catch (error) {
-        notice(error.message, 'error');
-        button.disabled = false;
-        button.textContent = isRegister ? 'Create Account' : 'Sign In';
-      }
-    };
+    const total = $('ownsTotal');
+    if (total) {
+      total.textContent = `${selectedPrice * quantity} SAR`;
+    }
   }
 
-  // Load customer orders
-  async function loadOrders() {
-    let list = $('ownsOrders');
+  function selectPlan(button) {
+    if (!button || button.classList.contains('unavailable')) return;
 
-    if (!list) {
-      list = document.createElement('div');
-      list.id = 'ownsOrders';
+    document.querySelectorAll('.plan[data-price]').forEach((plan) => {
+      plan.classList.remove('selected');
+    });
 
-      const logout = $('ownsLogout');
-      panel.insertBefore(list, logout || null);
-    }
+    button.classList.add('selected');
 
-    list.innerHTML = '<p>Loading orders…</p>';
+    selectedPrice = Number(button.dataset.price);
+    selectedName = button.dataset.name || '1 day';
 
-    const data = await api('/api/me/orders');
-
-    list.innerHTML = '';
-
-    if (!data.orders.length) {
-      list.innerHTML = '<p>No orders yet. Choose a plan above to get started.</p>';
-    }
-
-    for (const o of data.orders) {
-      const item = document.createElement('div');
-      item.className = 'order';
-
-      const status = {
-        pending: 'Waiting for payment review',
-        approved: 'Approved',
-        rejected: 'Rejected'
-      }[o.status] || o.status;
-
-      item.innerHTML = `
-        <b>Rob Run · ${escapeHtml(o.plan_name)}</b>
-        <br>
-        <small>
-          ${escapeHtml(o.amount)} SAR ·
-          ${new Date(o.created_at).toLocaleString()}
-        </small>
-        <p>Status: <b>${escapeHtml(status)}</b></p>
-      `;
-
-      if (o.status === 'approved') {
-        const key = document.createElement('p');
-        key.textContent = `License: ${o.license_key || '—'}`;
-        item.append(key);
-
-        if (o.download_url) {
-          const a = document.createElement('a');
-          a.href = o.download_url;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          a.textContent = 'Download Launcher';
-          item.append(a);
-        }
-
-        if (o.youtube_url) {
-          const a = document.createElement('a');
-          a.href = o.youtube_url;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          a.textContent = ' · Watch guide';
-          item.append(a);
-        }
-
-        if (o.expires_at) {
-          const p = document.createElement('p');
-          p.textContent =
-            `Subscription expires: ${new Date(o.expires_at).toLocaleString()}`;
-          item.append(p);
-        }
-      }
-
-      list.append(item);
-    }
-
-    $('ownsLogout').onclick = () => {
-      token = '';
-      sessionStorage.removeItem('owns_token');
-      renderSignedOut();
-      notice('Signed out successfully.');
-    };
+    updateTotal();
   }
 
-  // Checkout screen
+  document.querySelectorAll('.plan[data-price]').forEach((button) => {
+    button.addEventListener('click', () => selectPlan(button));
+  });
+
+  if (minus) {
+    minus.addEventListener('click', () => {
+      quantity = Math.max(1, quantity - 1);
+      updateTotal();
+    });
+  }
+
+  if (plus) {
+    plus.addEventListener('click', () => {
+      quantity = Math.min(20, quantity + 1);
+      updateTotal();
+    });
+  }
+
+  function openLogin() {
+    pendingCheckout = true;
+
+    if (window.OWNS_ACCOUNT?.open) {
+      window.OWNS_ACCOUNT.open('login');
+    } else {
+      showNotice('Account system is not available. Please refresh the page.', 'error');
+    }
+  }
+
   function renderCheckout() {
-    panel.innerHTML = `
-      <h3>Complete your order</h3>
+    const user = window.OWNS_ACCOUNT?.getUser?.();
 
-      <p>
-        Signed in as
-        <b>${escapeHtml(window.OWNS_USER?.username || 'OWNS user')}</b>
-      </p>
-
-      <div class="order">
-        <b>Bank transfer details</b>
-
-        <p>${escapeHtml(window.OWNS_CONFIG?.BANK_NAME || 'Bank details not configured')}</p>
-
-        <p>
-          Account name:
-          ${escapeHtml(window.OWNS_CONFIG?.BANK_ACCOUNT_NAME || 'Not configured')}
-        </p>
-
-        <p>
-          IBAN:
-          <b>${escapeHtml(window.OWNS_CONFIG?.BANK_IBAN || 'Not configured')}</b>
-        </p>
-      </div>
-
-      <form id="ownsOrderForm">
-
-        <label>
-          Full name
-          <input
-            name="full_name"
-            type="text"
-            minlength="3"
-            maxlength="100"
-            required
-            placeholder="Your full name"
-          >
-        </label>
-
-        <label>
-          Bank transfer receipt
-          <input
-            name="receipt"
-            type="file"
-            accept="image/png,image/jpeg,image/webp,application/pdf"
-            required
-          >
-        </label>
-
-        <small>
-          Transfer the exact amount shown, then upload the receipt.
-          Orders are activated only after manual payment review.
-        </small>
-
-        <p>
-          <b id="ownsTotal">${selectedPrice * quantity} SAR</b>
-        </p>
-
-        <button type="submit">Submit order</button>
-
-      </form>
-
-      <h3>My Orders</h3>
-
-      <div id="ownsOrders"></div>
-
-      <button id="ownsLogout" type="button">Sign out</button>
-    `;
-
-    $('ownsLogout').onclick = () => {
-      token = '';
-      sessionStorage.removeItem('owns_token');
-      renderSignedOut();
-    };
-
-    $('ownsOrderForm').onsubmit = async e => {
-      e.preventDefault();
-
-      const button = e.submitter;
-      button.disabled = true;
-      button.textContent = 'Submitting…';
-
-      try {
-        const fd = new FormData(e.currentTarget);
-
-        fd.append('plan_name', selectedName);
-        fd.append('quantity', String(quantity));
-
-        await api('/api/orders', {
-          method: 'POST',
-          body: fd
-        });
-
-        notice(
-          'Your order was submitted. Track its status below.',
-          'success'
-        );
-
-        e.currentTarget.reset();
-
-        await loadOrders();
-
-      } catch (error) {
-        notice(error.message, 'error');
-        button.disabled = false;
-        button.textContent = 'Submit order';
-      }
-    };
-
-    loadOrders().catch(error => notice(error.message, 'error'));
-  }
-
-  // Initialize account
-  async function init() {
-    if (!token) {
-      renderSignedOut();
+    if (!user || !getToken()) {
+      openLogin();
       return;
     }
 
-    try {
-      const me = await api('/api/me');
+    pendingCheckout = false;
+    noticeBox.hidden = true;
 
-      window.OWNS_USER = me.user;
-      renderCheckout();
+    checkoutPanel.classList.add('open');
+    updateTotal();
 
-    } catch {
-      token = '';
-      sessionStorage.removeItem('owns_token');
-      renderSignedOut();
-      notice('Your session expired. Sign in again.', 'error');
-    }
+    checkoutPanel.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center'
+    });
   }
 
-  // Product plan selection
-  document.querySelectorAll('.plan:not(.unavailable)').forEach(plan => {
-    plan.addEventListener('click', () => {
-      document.querySelectorAll('.plan').forEach(p => {
-        p.classList.remove('selected');
+  if (buyNow) {
+    buyNow.addEventListener('click', renderCheckout);
+  }
+
+  if (addCart) {
+    addCart.addEventListener('click', renderCheckout);
+  }
+
+  const orderForm = $('ownsOrderForm');
+
+  orderForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    const token = getToken();
+
+    if (!token) {
+      checkoutPanel.classList.remove('open');
+      openLogin();
+      return;
+    }
+
+    // Keep a reference before awaiting the API request.
+    const currentForm = event.currentTarget;
+    const formData = new FormData(currentForm);
+    const submitButton = $('ownsSubmit');
+
+    formData.append('plan_name', selectedName);
+    formData.append('quantity', String(quantity));
+
+    submitButton.disabled = true;
+    submitButton.textContent = 'Submitting...';
+    noticeBox.hidden = true;
+
+    try {
+      const response = await fetch(`${API}/api/orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`
+        },
+        body: formData
       });
 
-      plan.classList.add('selected');
+      const result = await response.json().catch(() => ({}));
 
-      selectedPrice = Number(plan.dataset.price);
-      selectedName = plan.dataset.name;
-
-      priceValue.textContent = selectedPrice + ' SAR';
-
-      const total = $('ownsTotal');
-
-      if (total) {
-        total.textContent = (selectedPrice * quantity) + ' SAR';
+      if (!response.ok) {
+        throw new Error(result.error || 'Could not submit your order.');
       }
+
+      currentForm.reset();
+
+      showNotice(
+        result.message || 'Your order has been submitted successfully. You can track it from My Orders.',
+        'success'
+      );
+
+      pendingCheckout = false;
+
+    } catch (error) {
+      showNotice(error.message || 'Something went wrong. Please try again.', 'error');
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = 'Submit order';
+    }
+  });
+
+  window.addEventListener('owns:authchange', (event) => {
+    const user = event.detail?.user;
+
+    if (user && pendingCheckout) {
+      renderCheckout();
+    }
+
+    if (!user) {
+      pendingCheckout = false;
+      checkoutPanel.classList.remove('open');
+    }
+  });
+
+  updateTotal();
+
+  // Keep the existing reveal and page transition effects.
+  const revealElements = document.querySelectorAll(
+    '.product-copy, .hero-visual, .details, .detail-grid article'
+  );
+
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+
+    revealElements.forEach((element) => {
+      element.classList.add('reveal');
+      observer.observe(element);
     });
-  });
+  } else {
+    revealElements.forEach((element) => element.classList.add('visible'));
+  }
 
-  // Quantity controls
-  const quantityText = $('quantity');
+  document.querySelectorAll('a[href]').forEach((link) => {
+    const url = new URL(link.href, window.location.href);
 
-  $('minus').addEventListener('click', () => {
-    quantity = Math.max(1, quantity - 1);
-    quantityText.textContent = quantity;
-
-    const total = $('ownsTotal');
-
-    if (total) {
-      total.textContent = (selectedPrice * quantity) + ' SAR';
-    }
-  });
-
-  $('plus').addEventListener('click', () => {
-    quantity = Math.min(99, quantity + 1);
-    quantityText.textContent = quantity;
-
-    const total = $('ownsTotal');
-
-    if (total) {
-      total.textContent = (selectedPrice * quantity) + ' SAR';
-    }
-  });
-
-  // Buy buttons
-  $('buyNow').addEventListener('click', () => {
-    panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-    if (!token) {
-      notice('Sign in or create an OWNS account to continue.');
-    } else {
-      renderCheckout();
-    }
-  });
-
-  $('addCart').addEventListener('click', () => {
-    panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-    if (!token) {
-      notice('Sign in or create an OWNS account to continue.');
-    } else {
-      renderCheckout();
-    }
-  });
-
-  init();
-
-  // Refresh order status
-  window.setInterval(() => {
     if (
-      token &&
-      document.visibilityState === 'visible' &&
-      $('ownsOrders')
+      url.origin === window.location.origin &&
+      !url.hash &&
+      !link.hasAttribute('target')
     ) {
-      loadOrders().catch(() => {});
+      link.addEventListener('click', (event) => {
+        if (
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey
+        ) return;
+
+        event.preventDefault();
+        document.body.classList.add('page-leaving');
+
+        setTimeout(() => {
+          window.location.href = link.href;
+        }, 180);
+      });
     }
-  }, 15000);
-})();
-
-// Smooth entrance/reveal and same-site page transitions.
-const revealTargets = document.querySelectorAll(
-  '.product-copy,.hero-visual,.gallery-wrap,.details,footer'
-);
-
-revealTargets.forEach((el, i) => {
-  el.classList.add('product-reveal');
-  el.style.setProperty('--delay', `${i * 90}ms`);
-});
-
-if ('IntersectionObserver' in window) {
-  const observer = new IntersectionObserver(entries => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('shown');
-        observer.unobserve(entry.target);
-      }
-    });
-  }, { threshold: .12 });
-
-  revealTargets.forEach(el => observer.observe(el));
-} else {
-  revealTargets.forEach(el => el.classList.add('shown'));
-}
-
-document.querySelectorAll('a[href]').forEach(link => {
-  const href = link.getAttribute('href');
-
-  if (
-    !href ||
-    href.startsWith('#') ||
-    href.startsWith('mailto:') ||
-    href.startsWith('tel:') ||
-    link.target === '_blank'
-  ) return;
-
-  link.addEventListener('click', event => {
-    const target = new URL(link.href, location.href);
-
-    if (target.origin !== location.origin) return;
-
-    event.preventDefault();
-    document.body.classList.add('page-leaving');
-
-    window.setTimeout(() => {
-      location.href = link.href;
-    }, 220);
   });
-});
+})();
