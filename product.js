@@ -21,18 +21,9 @@
 
   if (!productCopy) return;
 
-  function escapeHtml(value) {
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;'
-    })[char]);
-  }
-
   function getToken() {
-    return window.OWNS_ACCOUNT?.getToken?.() || '';
+    return window.OWNS_ACCOUNT?.getToken?.() ||
+      localStorage.getItem('owns_token') || '';
   }
 
   function showNotice(message, type = 'info') {
@@ -163,6 +154,7 @@
       color: #ff9aa8;
     }
   `;
+
   document.head.appendChild(styles);
 
   const checkoutPanel = document.createElement('section');
@@ -217,13 +209,14 @@
   productCopy.appendChild(noticeBox);
   productCopy.appendChild(checkoutPanel);
 
-  const bankName = $('ownsBankName');
-  const bankAccount = $('ownsBankAccount');
-  const bankIban = $('ownsBankIban');
+  $('ownsBankName').textContent =
+    window.OWNS_CONFIG?.BANK_NAME || 'Not configured';
 
-  bankName.textContent = window.OWNS_CONFIG?.BANK_NAME || 'Not configured';
-  bankAccount.textContent = window.OWNS_CONFIG?.BANK_ACCOUNT_NAME || 'Not configured';
-  bankIban.textContent = window.OWNS_CONFIG?.BANK_IBAN || 'Not configured';
+  $('ownsBankAccount').textContent =
+    window.OWNS_CONFIG?.BANK_ACCOUNT_NAME || 'Not configured';
+
+  $('ownsBankIban').textContent =
+    window.OWNS_CONFIG?.BANK_IBAN || 'Not configured';
 
   function updateTotal() {
     if (priceValue) {
@@ -259,19 +252,15 @@
     button.addEventListener('click', () => selectPlan(button));
   });
 
-  if (minus) {
-    minus.addEventListener('click', () => {
-      quantity = Math.max(1, quantity - 1);
-      updateTotal();
-    });
-  }
+  minus?.addEventListener('click', () => {
+    quantity = Math.max(1, quantity - 1);
+    updateTotal();
+  });
 
-  if (plus) {
-    plus.addEventListener('click', () => {
-      quantity = Math.min(20, quantity + 1);
-      updateTotal();
-    });
-  }
+  plus?.addEventListener('click', () => {
+    quantity = Math.min(20, quantity + 1);
+    updateTotal();
+  });
 
   function openLogin() {
     pendingCheckout = true;
@@ -279,22 +268,26 @@
     if (window.OWNS_ACCOUNT?.open) {
       window.OWNS_ACCOUNT.open('login');
     } else {
-      showNotice('Account system is not available. Please refresh the page.', 'error');
+      showNotice(
+        'Account system is not available. Please refresh the page.',
+        'error'
+      );
     }
   }
 
   function renderCheckout() {
+    const token = getToken();
     const user = window.OWNS_ACCOUNT?.getUser?.();
 
-    if (!user || !getToken()) {
+    if (!token || !user) {
       openLogin();
       return;
     }
 
     pendingCheckout = false;
     noticeBox.hidden = true;
-
     checkoutPanel.classList.add('open');
+
     updateTotal();
 
     checkoutPanel.scrollIntoView({
@@ -303,13 +296,8 @@
     });
   }
 
-  if (buyNow) {
-    buyNow.addEventListener('click', renderCheckout);
-  }
-
-  if (addCart) {
-    addCart.addEventListener('click', renderCheckout);
-  }
+  buyNow?.addEventListener('click', renderCheckout);
+  addCart?.addEventListener('click', renderCheckout);
 
   const orderForm = $('ownsOrderForm');
 
@@ -324,7 +312,6 @@
       return;
     }
 
-    // Keep a reference before awaiting the API request.
     const currentForm = event.currentTarget;
     const formData = new FormData(currentForm);
     const submitButton = $('ownsSubmit');
@@ -354,14 +341,18 @@
       currentForm.reset();
 
       showNotice(
-        result.message || 'Your order has been submitted successfully. You can track it from My Orders.',
+        result.message ||
+        'Your order has been submitted successfully. You can track it from My Orders.',
         'success'
       );
 
       pendingCheckout = false;
 
     } catch (error) {
-      showNotice(error.message || 'Something went wrong. Please try again.', 'error');
+      showNotice(
+        error.message || 'Something went wrong. Please try again.',
+        'error'
+      );
     } finally {
       submitButton.disabled = false;
       submitButton.textContent = 'Submit order';
@@ -383,7 +374,6 @@
 
   updateTotal();
 
-  // Keep the existing reveal and page transition effects.
   const revealElements = document.querySelectorAll(
     '.product-copy, .hero-visual, .details, .detail-grid article'
   );
@@ -403,7 +393,9 @@
       observer.observe(element);
     });
   } else {
-    revealElements.forEach((element) => element.classList.add('visible'));
+    revealElements.forEach((element) => {
+      element.classList.add('visible');
+    });
   }
 
   document.querySelectorAll('a[href]').forEach((link) => {
