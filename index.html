@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="en" dir="ltr">
 <head>
@@ -66,7 +65,9 @@
       <div class="product-info">
         <div class="product-topline">
           <span class="product-type">ROB RUN PRODUCT</span>
-          <span class="availability"><i></i> Available</span>
+          <span class="availability" id="homeProductStatus" data-status="loading">
+            <i></i> Loading status...
+          </span>
         </div>
         <h3>Rob Run External</h3>
         <p>A digital product by OWNS. Explore the dedicated product order page for details, subscription options, and pricing.</p>
@@ -93,20 +94,22 @@
   <section class="section container" id="status">
     <div class="section-heading">
       <div><span class="overline">PRODUCT STATUS</span><h2>Product <em>Status</em></h2></div>
-      <p>Product availability and status history over the last 30 days.</p>
+      <p>Current availability of the Rob Run product.</p>
     </div>
     <div class="uptime-table" role="table" aria-label="Rob Run product status">
-      <div class="uptime-head" role="row"><span>PRODUCT</span><span>AVAILABILITY</span><span>LAST 30 DAYS</span><span>DETAILS</span></div>
+      <div class="uptime-head" role="row"><span>PRODUCT</span><span>AVAILABILITY</span><span>STATUS HISTORY</span><span>DETAILS</span></div>
       <div class="uptime-row" role="row">
         <div class="uptime-product">
           <img src="https://raw.githubusercontent.com/msdfdfd22-jpg/owns-store/main/rob-run-owns.png" alt="Rob Run External">
           <span><b>ROB RUN External</b><small>ROB RUN Graphics</small></span>
         </div>
-        <div><span class="undetected"><i>✓</i> Undetected</span></div>
-        <div class="uptime-bars" aria-label="30 days operational">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <div>
+          <span class="availability" id="statusSectionProductStatus" data-status="loading">
+            <i></i> Loading status...
+          </span>
+        </div>
+        <div class="uptime-bars" aria-label="Live product status">
+          <span id="statusLastUpdated">Live status from OWNS API</span>
         </div>
         <div><a class="details-button" href="product.html">Product details <span>→</span></a></div>
       </div>
