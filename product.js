@@ -1,4 +1,3 @@
-
 (() => {
   'use strict';
 
@@ -10,7 +9,6 @@
   let token = localStorage.getItem('owns_token') || '';
   let currentUser = null;
   let panel = null;
-  let productInfoPanel = null;
   let productRefreshBusy = false;
 
   const $ = id => document.getElementById(id);
@@ -234,10 +232,8 @@
   document.head.append(styles);
 
   function getProductInfoElements() {
-    productInfoPanel = $('ownsProductInfo');
-
     return {
-      panel: productInfoPanel,
+      panel: $('ownsProductInfo'),
       status: $('ownsPublicStatus'),
       updates: $('ownsPublicUpdates'),
       detailStatus: $('ownsDetailStatus')
@@ -287,26 +283,13 @@
         throw new Error(data.error || 'Unable to load product information.');
       }
 
-      // الحالة ووقت التحديث موجودان داخل data.product
       const product = data.product || {};
-
-      const status = String(
-        product.status || 'online'
-      ).toLowerCase();
+      const status = String(product.status || 'online').toLowerCase();
 
       const statusInfo = {
-        online: {
-          label: 'Online',
-          className: ''
-        },
-        unstable: {
-          label: 'Unstable',
-          className: 'unstable'
-        },
-        offline: {
-          label: 'Offline',
-          className: 'offline'
-        }
+        online: { label: 'Online', className: '' },
+        unstable: { label: 'Unstable', className: 'unstable' },
+        offline: { label: 'Offline', className: 'offline' }
       };
 
       const currentStatus = statusInfo[status] || {
@@ -321,19 +304,15 @@
 
       if (elements.detailStatus) {
         elements.detailStatus.textContent = currentStatus.label;
-
         elements.detailStatus.className =
           `available ${currentStatus.className}`.trim();
       }
 
-      const updates = Array.isArray(data.updates)
-        ? data.updates
-        : [];
+      const updates = Array.isArray(data.updates) ? data.updates : [];
 
       if (!updates.length) {
-        elements.updates.innerHTML = `
-          <p class="owns-no-updates">No updates published yet.</p>
-        `;
+        elements.updates.innerHTML =
+          '<p class="owns-no-updates">No updates published yet.</p>';
       } else {
         elements.updates.innerHTML = updates.map(update => `
           <article class="owns-update-entry">
@@ -351,7 +330,6 @@
       elements.status.title = lastUpdated
         ? `Last updated: ${lastUpdated}`
         : 'Live product status';
-
     } catch (error) {
       console.error('OWNS product information error:', error);
 
@@ -361,11 +339,8 @@
         elements.detailStatus.textContent = 'Unavailable';
       }
 
-      elements.updates.innerHTML = `
-        <p class="owns-no-updates">
-          Updates are temporarily unavailable.
-        </p>
-      `;
+      elements.updates.innerHTML =
+        '<p class="owns-no-updates">Updates are temporarily unavailable.</p>';
     } finally {
       productRefreshBusy = false;
     }
@@ -394,9 +369,7 @@
 
     token = getToken();
 
-    const headers = {
-      ...(options.headers || {})
-    };
+    const headers = { ...(options.headers || {}) };
 
     if (token) {
       headers.Authorization = `Bearer ${token}`;
@@ -437,9 +410,7 @@
 
     try {
       const result = await api('/api/me');
-
       currentUser = result.user || null;
-
       return !!currentUser;
     } catch (error) {
       currentUser = null;
@@ -501,7 +472,6 @@
       </div>
 
       <form id="ownsOrderForm">
-
         <label>
           Full name
           <input
@@ -534,19 +504,15 @@
         </p>
 
         <button type="submit">Submit order</button>
-
       </form>
 
-      <h3 style="margin-top:25px">My Orders</h3>
-
-      <div id="ownsOrders">
-        <p>Loading orders...</p>
-      </div>
+      <p>
+        After submitting, track your order from
+        <a href="orders.html">My Orders</a> in your account menu.
+      </p>
     `;
 
     $('ownsOrderForm').onsubmit = submitOrder;
-
-    await loadOrders();
 
     panel.scrollIntoView({
       behavior: 'smooth',
@@ -571,7 +537,6 @@
       }
 
       const formData = new FormData(form);
-
       formData.append('plan_name', selectedName);
       formData.append('quantity', String(quantity));
 
@@ -580,105 +545,17 @@
         body: formData
       });
 
-      notice('Your order was submitted successfully.', 'success');
+      notice(
+        'Order submitted. Track it from My Orders in your account.',
+        'success'
+      );
 
       form.reset();
-
-      await loadOrders();
-
-      button.disabled = false;
-      button.textContent = 'Submit order';
-
     } catch (error) {
       notice(error.message, 'error');
-
+    } finally {
       button.disabled = false;
       button.textContent = 'Submit order';
-    }
-  }
-
-  async function loadOrders() {
-    const list = $('ownsOrders');
-
-    if (!list) return;
-
-    try {
-      const data = await api('/api/me/orders');
-
-      list.innerHTML = '';
-
-      if (!data.orders || !data.orders.length) {
-        list.innerHTML = '<p>No orders yet.</p>';
-        return;
-      }
-
-      for (const order of data.orders) {
-        const item = document.createElement('div');
-        item.className = 'order';
-
-        const statusNames = {
-          pending: 'Waiting for payment review',
-          approved: 'Approved',
-          rejected: 'Rejected'
-        };
-
-        const status = statusNames[order.status] || order.status;
-
-        item.innerHTML = `
-          <b>Rob Run · ${escapeHtml(order.plan_name)}</b>
-          <br>
-          <small>
-            ${escapeHtml(order.amount)} SAR ·
-            ${escapeHtml(formatDate(order.created_at))}
-          </small>
-          <p>Status: <b>${escapeHtml(status)}</b></p>
-        `;
-
-        if (order.status === 'approved') {
-          const license = document.createElement('p');
-
-          license.textContent =
-            `License: ${order.license_key || '—'}`;
-
-          item.append(license);
-
-          if (order.download_url) {
-            const download = document.createElement('a');
-
-            download.href = order.download_url;
-            download.target = '_blank';
-            download.rel = 'noopener';
-            download.textContent = 'Download Launcher';
-
-            item.append(download);
-          }
-
-          if (order.youtube_url) {
-            const guide = document.createElement('a');
-
-            guide.href = order.youtube_url;
-            guide.target = '_blank';
-            guide.rel = 'noopener';
-            guide.textContent = ' · Watch guide';
-
-            item.append(guide);
-          }
-
-          if (order.expires_at) {
-            const expiry = document.createElement('p');
-
-            expiry.textContent =
-              `Subscription expires: ${formatDate(order.expires_at)}`;
-
-            item.append(expiry);
-          }
-        }
-
-        list.append(item);
-      }
-
-    } catch (error) {
-      list.innerHTML = `<p>${escapeHtml(error.message)}</p>`;
     }
   }
 
@@ -690,7 +567,6 @@
     }
   }
 
-  // Plan selection.
   document.querySelectorAll('.plan:not(.unavailable)').forEach(plan => {
     plan.addEventListener('click', () => {
       document.querySelectorAll('.plan').forEach(item => {
@@ -698,7 +574,6 @@
       });
 
       plan.classList.add('selected');
-
       selectedPrice = Number(plan.dataset.price);
       selectedName = plan.dataset.name;
 
@@ -712,11 +587,12 @@
     });
   });
 
-  // Quantity controls.
   $('minus')?.addEventListener('click', () => {
     quantity = Math.max(1, quantity - 1);
 
-    $('quantity').textContent = quantity;
+    if ($('quantity')) {
+      $('quantity').textContent = quantity;
+    }
 
     updateTotal();
   });
@@ -724,12 +600,13 @@
   $('plus')?.addEventListener('click', () => {
     quantity = Math.min(99, quantity + 1);
 
-    $('quantity').textContent = quantity;
+    if ($('quantity')) {
+      $('quantity').textContent = quantity;
+    }
 
     updateTotal();
   });
 
-  // Purchase button.
   $('buyNow')?.addEventListener('click', async () => {
     token = getToken();
 
@@ -741,7 +618,6 @@
     await renderCheckout();
   });
 
-  // Add to cart button.
   $('addCart')?.addEventListener('click', async () => {
     token = getToken();
 
@@ -753,9 +629,8 @@
     await renderCheckout();
   });
 
-  // React to login/logout.
-  window.addEventListener('owns:authchange', async () => {
-    token = getToken();
+  window.addEventListener('owns:authchange', async event => {
+    token = event.detail?.token || getToken();
 
     if (!token) {
       currentUser = null;
@@ -773,23 +648,16 @@
     }
   });
 
-  // Initial public status and updates.
   loadPublicProductInfo();
 
-  // Refresh public product data and visible orders.
   window.setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
-
-    loadPublicProductInfo();
-
-    if (token && panel && !panel.hidden) {
-      loadOrders();
+    if (document.visibilityState === 'visible') {
+      loadPublicProductInfo();
     }
   }, 15000);
-
 })();
 
-// Smooth entrance and page transitions.
+// Product page entrance and link transitions.
 const revealTargets = document.querySelectorAll(
   '.product-copy,.hero-visual,.gallery-wrap,.details,footer'
 );
@@ -810,7 +678,6 @@ if ('IntersectionObserver' in window) {
   }, { threshold: .12 });
 
   revealTargets.forEach(element => observer.observe(element));
-
 } else {
   revealTargets.forEach(element => element.classList.add('shown'));
 }
@@ -824,7 +691,9 @@ document.querySelectorAll('a[href]').forEach(link => {
     href.startsWith('mailto:') ||
     href.startsWith('tel:') ||
     link.target === '_blank'
-  ) return;
+  ) {
+    return;
+  }
 
   link.addEventListener('click', event => {
     const target = new URL(link.href, location.href);
@@ -832,7 +701,6 @@ document.querySelectorAll('a[href]').forEach(link => {
     if (target.origin !== location.origin) return;
 
     event.preventDefault();
-
     document.body.classList.add('page-leaving');
 
     window.setTimeout(() => {
