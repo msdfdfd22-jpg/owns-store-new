@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090910">
+  <meta name="robots" content="noindex">
+  <title>My Orders — OWNS</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 75% 0%, #30204c66, transparent 38%),
+        #0b0b11;
+      color: #f7f4ff;
+      font-family: "IBM Plex Sans Arabic", sans-serif;
+    }
+
+    a { color: #c4a7ff; text-decoration: none; }
+
+    .nav {
+      min-height: 70px;
+      width: min(1040px, calc(100% - 36px));
+      margin: auto;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      border-bottom: 1px solid #ffffff15;
+    }
+
+    .brand {
+      color: #fff;
+      font: 700 17px "Space Grotesk", sans-serif;
+      letter-spacing: 1px;
+    }
+
+    .back {
+      margin-left: auto;
+      padding: 9px 13px;
+      border: 1px solid #ffffff20;
+      border-radius: 9px;
+      color: #ddd5ec;
+      font-size: 13px;
+    }
+
+    main {
+      width: min(900px, calc(100% - 36px));
+      margin: 55px auto;
+    }
+
+    .eyebrow {
+      color: #a987f5;
+      font: 600 10px "Space Grotesk", sans-serif;
+      letter-spacing: 2px;
+    }
+
+    h1 {
+      margin: 8px 0;
+      font: 700 clamp(34px, 7vw, 52px) "Space Grotesk", sans-serif;
+    }
+
+    .intro {
+      color: #aaa4b5;
+      line-height: 1.7;
+      margin-bottom: 25px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 20px 0;
+    }
+
+    .action {
+      border: 1px solid #a987f5;
+      border-radius: 9px;
+      padding: 10px 14px;
+      background: linear-gradient(110deg,#a77aff,#7548d8);
+      color: white;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .action.secondary {
+      background: #ffffff09;
+      border-color: #ffffff25;
+    }
+
+    .notice {
+      display: none;
+      margin: 16px 0;
+      padding: 14px 16px;
+      border: 1px solid #388d62;
+      border-radius: 12px;
+      background: #12251c;
+      color: #a3f1c4;
+    }
+
+    .notice.show { display: block; }
+
+    .notice.error {
+      border-color: #a84358;
+      background: #28141b;
+      color: #ffb4bf;
+    }
+
+    .orders {
+      display: grid;
+      gap: 14px;
+      margin-top: 20px;
+    }
+
+    .order-card {
+      padding: 20px;
+      border: 1px solid #ffffff18;
+      border-radius: 14px;
+      background: #12101a;
+      box-shadow: 0 15px 40px #0003;
+    }
+
+    .order-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .order-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .badge {
+      padding: 6px 10px;
+      border-radius: 20px;
+      background: #332817;
+      color: #ffc36a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .badge.approved {
+      background: #183323;
+      color: #69e49b;
+    }
+
+    .badge.rejected {
+      background: #321a20;
+      color: #ff7889;
+    }
+
+    .order-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px 22px;
+      color: #aaa4b5;
+      font-size: 13px;
+      margin: 14px 0;
+    }
+
+    .delivery {
+      margin-top: 16px;
+      padding: 16px;
+      border: 1px solid #388d6255;
+      border-radius: 11px;
+      background: #12251c;
+    }
+
+    .delivery h3 {
+      margin: 0 0 10px;
+      color: #a3f1c4;
+      font-size: 16px;
+    }
+
+    .delivery p {
+      overflow-wrap: anywhere;
+    }
+
+    .delivery a {
+      display: inline-block;
+      margin: 6px 12px 0 0;
+      font-weight: 700;
+    }
+
+    .empty {
+      padding: 25px;
+      border: 1px dashed #ffffff2c;
+      border-radius: 12px;
+      color: #aaa4b5;
+      text-align: center;
+    }
+
+    .login-box {
+      padding: 20px;
+      border: 1px solid #ffffff18;
+      border-radius: 12px;
+      background: #12101a;
+    }
+
+    @media(max-width:600px) {
+      main { margin-top: 35px; }
+      .order-card { padding: 16px; }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="nav">
+    <a class="brand" href="index.html">OWNS</a>
+    <a class="back" href="product.html">← Back to store</a>
+  </header>
+
+  <main>
+    <div class="eyebrow">YOUR ACCOUNT</div>
+    <h1>My Orders</h1>
+    <p class="intro">
+      Track payment review and find your product delivery details here.
+      This page refreshes automatically while it is open.
+    </p>
+
+    <div class="toolbar">
+      <button class="action" id="refreshOrders" type="button">Refresh orders</button>
+      <button class="action secondary" id="enableNotifications" type="button">
+        Enable delivery notifications
+      </button>
+    </div>
+
+    <div class="notice" id="ordersNotice" role="status" aria-live="polite"></div>
+    <div id="loginBox"></div>
+    <section class="orders" id="ordersList" aria-live="polite">
+      <div class="empty">Loading your orders...</div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="account.js"></script>
+  <script src="orders.js"></script>
+</body>
+</html>
