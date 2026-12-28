@@ -10,6 +10,7 @@
   let token = localStorage.getItem('owns_token') || '';
   let currentUser = null;
   let panel = null;
+  let productInfoPanel = null;
 
   const $ = id => document.getElementById(id);
 
@@ -140,9 +141,223 @@
       font-weight: bold;
       margin: 16px 0;
     }
+
+    .owns-product-info {
+      margin: 20px 0;
+      padding: 20px;
+      border: 1px solid #393044;
+      border-radius: 16px;
+      background: #100f18;
+      color: #f7f4ff;
+    }
+
+    .owns-product-info h3 {
+      margin: 0 0 16px;
+    }
+
+    .owns-product-status {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .owns-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 700;
+      background: #183323;
+      color: #69e49b;
+      border: 1px solid #286543;
+    }
+
+    .owns-status-badge::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .owns-status-badge.unstable {
+      background: #332817;
+      color: #ffc36a;
+      border-color: #765324;
+    }
+
+    .owns-status-badge.offline {
+      background: #321a20;
+      color: #ff7889;
+      border-color: #783342;
+    }
+
+    .owns-product-updates {
+      margin-top: 18px;
+    }
+
+    .owns-product-updates h4 {
+      margin: 0 0 12px;
+      font-size: 15px;
+    }
+
+    .owns-update-entry {
+      padding: 13px 0;
+      border-top: 1px solid #30283d;
+    }
+
+    .owns-update-entry b {
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    .owns-update-entry p {
+      margin: 5px 0;
+      color: #d0c8dd;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+    }
+
+    .owns-update-entry small {
+      color: #968ba7;
+    }
+
+    .owns-no-updates {
+      color: #b8afc8;
+      font-size: 14px;
+    }
   `;
 
   document.head.append(styles);
+
+  // Public product status and updates.
+  function createProductInfoPanel() {
+    if (productInfoPanel) return productInfoPanel;
+
+    const container = document.querySelector('.product-copy');
+
+    if (!container) return null;
+
+    productInfoPanel = document.createElement('section');
+    productInfoPanel.id = 'ownsProductInfo';
+    productInfoPanel.className = 'owns-product-info';
+    productInfoPanel.innerHTML = `
+      <h3>Rob Run Status</h3>
+      <div id="ownsPublicStatus">
+        <small>Loading product status...</small>
+      </div>
+      <div class="owns-product-updates">
+        <h4>Latest Updates</h4>
+        <div id="ownsPublicUpdates">
+          <small>Loading updates...</small>
+        </div>
+      </div>
+    `;
+
+    container.append(productInfoPanel);
+
+    return productInfoPanel;
+  }
+
+  function formatDate(value) {
+    if (!value) return '';
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return '';
+
+    return date.toLocaleString();
+  }
+
+  async function loadPublicProductInfo() {
+    createProductInfoPanel();
+
+    if (!productInfoPanel || !API) return;
+
+    const statusBox = $('ownsPublicStatus');
+    const updatesBox = $('ownsPublicUpdates');
+
+    try {
+      const response = await fetch(`${API}/api/product`, {
+        method: 'GET',
+        credentials: 'omit',
+        cache: 'no-store'
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to load product information.');
+      }
+
+      const status = String(data.status || 'online').toLowerCase();
+
+      const statusInfo = {
+        online: {
+          label: 'Online',
+          className: ''
+        },
+        unstable: {
+          label: 'Unstable',
+          className: 'unstable'
+        },
+        offline: {
+          label: 'Offline',
+          className: 'offline'
+        }
+      };
+
+      const currentStatus = statusInfo[status] || statusInfo.online;
+
+      statusBox.innerHTML = `
+        <div class="owns-product-status">
+          <span class="owns-status-badge ${currentStatus.className}">
+            ${currentStatus.label}
+          </span>
+          <small>
+            ${data.updated_at
+              ? `Last updated: ${escapeHtml(formatDate(data.updated_at))}`
+              : 'Live product status'}
+          </small>
+        </div>
+      `;
+
+      const updates = Array.isArray(data.updates)
+        ? data.updates
+        : [];
+
+      if (!updates.length) {
+        updatesBox.innerHTML = `
+          <p class="owns-no-updates">No updates published yet.</p>
+        `;
+        return;
+      }
+
+      updatesBox.innerHTML = updates.map(update => `
+        <article class="owns-update-entry">
+          <b>${escapeHtml(update.title)}</b>
+          <p>${escapeHtml(update.description)}</p>
+          <small>${escapeHtml(formatDate(update.created_at))}</small>
+        </article>
+      `).join('');
+
+    } catch (error) {
+      statusBox.innerHTML = `
+        <small>Product status is temporarily unavailable.</small>
+      `;
+
+      updatesBox.innerHTML = `
+        <p class="owns-no-updates">
+          Updates are temporarily unavailable.
+        </p>
+      `;
+    }
+  }
 
   // Create an empty checkout container.
   // No old login or registration form is created here.
@@ -409,7 +624,7 @@
 
           <small>
             ${escapeHtml(order.amount)} SAR ·
-            ${new Date(order.created_at).toLocaleString()}
+            ${escapeHtml(new Date(order.created_at).toLocaleString())}
           </small>
 
           <p>
@@ -556,7 +771,10 @@
     }
   });
 
-  // Refresh orders while the checkout is visible.
+  // Load public product status and updates immediately.
+  loadPublicProductInfo();
+
+  // Refresh orders and public product information.
   window.setInterval(() => {
     if (
       token &&
@@ -565,6 +783,10 @@
       document.visibilityState === 'visible'
     ) {
       loadOrders();
+    }
+
+    if (document.visibilityState === 'visible') {
+      loadPublicProductInfo();
     }
   }, 15000);
 
