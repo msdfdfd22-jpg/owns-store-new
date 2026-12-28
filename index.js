@@ -23,6 +23,7 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const FRONTEND_URL = process.env.FRONTEND_URL;
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'ownsadmin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL || '';
 
 const UPLOAD_DIR = path.resolve(
   process.env.UPLOAD_DIR || './private-uploads'
@@ -88,6 +89,13 @@ const authLimiter = rateLimit({
 });
 
 const orderLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false
+});
+
+const updateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   standardHeaders: 'draft-7',
@@ -246,6 +254,241 @@ app.get('/health', (req, res) => {
     accounts: true
   });
 });
+
+// =====================================================
+// PRODUCT STATUS AND UPDATES
+// =====================================================
+
+function getProductSettings() {
+  return db.prepare(`
+    SELECT product_name, status, updated_at
+    FROM product_settings
+    WHERE id = 1
+  `).get();
+}
+
+function getProductUpdates(limit = 20) {
+  return db.prepare(`
+    SELECT id, title, description, created_at
+    FROM product_updates
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(limit);
+}
+
+// Public product information
+app.get('/api/product', (req, res) => {
+  const product = getProductSettings();
+
+  if (!product) {
+    return res.status(500).json({
+      error: 'Product settings are unavailable.'
+    });
+  }
+
+  res.json({
+    product: {
+      name: product.product_name,
+      status: product.status,
+      updated_at: product.updated_at
+    },
+    updates: getProductUpdates(20)
+  });
+});
+
+// Admin product settings and update history
+app.get('/api/admin/product-settings', auth, admin, (req, res) => {
+  const product = getProductSettings();
+
+  if (!product) {
+    return res.status(500).json({
+      error: 'Product settings are unavailable.'
+    });
+  }
+
+  const updates = db.prepare(`
+    SELECT id, title, description, created_at, discord_sent
+    FROM product_updates
+    ORDER BY created_at DESC
+    LIMIT 50
+  `).all();
+
+  res.json({
+    status: product.status,
+    product_name: product.product_name,
+    updated_at: product.updated_at,
+    updates
+  });
+});
+
+// Change product status
+app.post('/api/admin/product-status', auth, admin, (req, res) => {
+  const status = String(req.body.status || '').trim().toLowerCase();
+
+  const allowedStatuses = new Set([
+    'online',
+    'unstable',
+    'offline'
+  ]);
+
+  if (!allowedStatuses.has(status)) {
+    return res.status(400).json({
+      error: 'Invalid product status.'
+    });
+  }
+
+  const updatedAt = new Date().toISOString();
+
+  db.prepare(`
+    UPDATE product_settings
+    SET status = ?, updated_at = ?
+    WHERE id = 1
+  `).run(status, updatedAt);
+
+  res.json({
+    ok: true,
+    status,
+    updated_at: updatedAt
+  });
+});
+
+// Publish a product update
+app.post(
+  '/api/admin/updates',
+  auth,
+  admin,
+  updateLimiter,
+  asyncRoute(async (req, res) => {
+    const title = String(req.body.title || '').trim();
+    const description = String(req.body.description || '').trim();
+
+    if (!title || title.length > 100) {
+      return res.status(400).json({
+        error: 'Title must be between 1 and 100 characters.'
+      });
+    }
+
+    if (!description || description.length > 2000) {
+      return res.status(400).json({
+        error: 'Description must be between 1 and 2000 characters.'
+      });
+    }
+
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+
+    // Save the update first so it remains available on the website
+    // even if Discord is unavailable.
+    db.prepare(`
+      INSERT INTO product_updates (
+        id,
+        title,
+        description,
+        created_at,
+        discord_sent
+      )
+      VALUES (?, ?, ?, ?, 0)
+    `).run(
+      id,
+      title,
+      description,
+      createdAt
+    );
+
+    let discordSent = false;
+
+    if (DISCORD_WEBHOOK_URL) {
+      try {
+        const webhookUrl = new URL(DISCORD_WEBHOOK_URL);
+
+        const validWebhookHost = [
+          'discord.com',
+          'discordapp.com'
+        ].includes(webhookUrl.hostname);
+
+        const validWebhookPath =
+          /^\/api\/webhooks\/\d+\/[^/]+\/?$/.test(webhookUrl.pathname);
+
+        if (!validWebhookHost || !validWebhookPath) {
+          throw new Error('Invalid Discord webhook configuration.');
+        }
+
+        const product = getProductSettings();
+
+        const response = await fetch(
+          `${webhookUrl.origin}${webhookUrl.pathname}?wait=true`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              // Mention is separate from the embed.
+              content: '@everyone',
+
+              allowed_mentions: {
+                parse: ['everyone']
+              },
+
+              embeds: [
+                {
+                  title,
+                  description,
+                  color: 0x9c6cff,
+                  author: {
+                    name: product?.product_name || 'Rob Run'
+                  },
+                  footer: {
+                    text: 'OWNS · Official Update'
+                  },
+                  timestamp: createdAt
+                }
+              ]
+            }),
+            signal: AbortSignal.timeout(15000)
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(`Discord returned status ${response.status}.`);
+        }
+
+        discordSent = true;
+
+        db.prepare(`
+          UPDATE product_updates
+          SET discord_sent = 1
+          WHERE id = ?
+        `).run(id);
+
+      } catch (error) {
+        // Keep the update saved even when Discord publishing fails.
+        console.error('Discord update publishing failed:', error.message);
+      }
+    } else {
+      console.warn('DISCORD_WEBHOOK_URL is not configured.');
+    }
+
+    res.status(201).json({
+      ok: true,
+      discord_sent: discordSent,
+      message: discordSent
+        ? 'Update published successfully.'
+        : 'Update saved on the website, but Discord publishing failed.',
+      update: {
+        id,
+        title,
+        description,
+        created_at: createdAt,
+        discord_sent: discordSent ? 1 : 0
+      }
+    });
+  })
+);
+
+// =====================================================
+// AUTHENTICATION
+// =====================================================
 
 // Register
 app.post('/api/auth/register', authLimiter, asyncRoute(async (req, res) => {
@@ -441,6 +684,10 @@ app.post(
   }
 );
 
+// =====================================================
+// ADMIN ORDERS
+// =====================================================
+
 // Admin order list
 app.get('/api/admin/orders', auth, admin, (req, res) => {
   const orders = db.prepare(`
@@ -580,7 +827,10 @@ app.post('/api/admin/orders/:id/reject', auth, admin, (req, res) => {
   });
 });
 
-// Error handler
+// =====================================================
+// ERROR HANDLER
+// =====================================================
+
 app.use((error, req, res, next) => {
   console.error('OWNS API error:', error);
 
