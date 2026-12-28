@@ -233,7 +233,6 @@
 
   document.head.append(styles);
 
-  // Use the existing HTML section instead of creating a duplicate.
   function getProductInfoElements() {
     productInfoPanel = $('ownsProductInfo');
 
@@ -288,7 +287,12 @@
         throw new Error(data.error || 'Unable to load product information.');
       }
 
-      const status = String(data.status || 'online').toLowerCase();
+      // الحالة ووقت التحديث موجودان داخل data.product
+      const product = data.product || {};
+
+      const status = String(
+        product.status || 'online'
+      ).toLowerCase();
 
       const statusInfo = {
         online: {
@@ -317,6 +321,7 @@
 
       if (elements.detailStatus) {
         elements.detailStatus.textContent = currentStatus.label;
+
         elements.detailStatus.className =
           `available ${currentStatus.className}`.trim();
       }
@@ -339,8 +344,8 @@
         `).join('');
       }
 
-      const lastUpdated = data.updated_at
-        ? formatDate(data.updated_at)
+      const lastUpdated = product.updated_at
+        ? formatDate(product.updated_at)
         : '';
 
       elements.status.title = lastUpdated
@@ -348,6 +353,8 @@
         : 'Live product status';
 
     } catch (error) {
+      console.error('OWNS product information error:', error);
+
       elements.status.textContent = 'Status unavailable';
 
       if (elements.detailStatus) {
@@ -364,7 +371,6 @@
     }
   }
 
-  // Create checkout container.
   function createPanel() {
     if (panel) return panel;
 
