@@ -448,12 +448,13 @@
 
   init();
 
-  setInterval(() => {
-    if (token && !document.hidden) {
-      load().catch(() => {
-        $('live').textContent = '● انقطع الاتصال';
-        $('live').style.color = '#e99a69';
-      });
-    }
-  }, 5000);
-})();
+setInterval(() => {
+  if (token && !document.hidden) {
+    load().catch(() => {
+      $('live').textContent = '● انقطع الاتصال';
+      $('live').style.color = '#e99a69';
+    });
+
+    loadProductSettings().catch(() => {});
+  }
+}, 5000);
