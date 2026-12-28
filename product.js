@@ -11,6 +11,7 @@
   let currentUser = null;
   let panel = null;
   let productInfoPanel = null;
+  let productRefreshBusy = false;
 
   const $ = id => document.getElementById(id);
 
@@ -35,7 +36,11 @@
       box = document.createElement('div');
       box.id = 'ownsNotice';
       box.className = 'owns-notice';
-      document.querySelector('.product-copy').append(box);
+
+      const container = document.querySelector('.product-copy');
+      if (!container) return;
+
+      container.append(box);
     }
 
     box.textContent = message;
@@ -151,10 +156,6 @@
       color: #f7f4ff;
     }
 
-    .owns-product-info h3 {
-      margin: 0 0 16px;
-    }
-
     .owns-product-status {
       display: flex;
       align-items: center;
@@ -223,10 +224,7 @@
       font-size: 14px;
     }
 
-    .owns-update-entry small {
-      color: #968ba7;
-    }
-
+    .owns-update-entry small,
     .owns-no-updates {
       color: #b8afc8;
       font-size: 14px;
@@ -235,33 +233,16 @@
 
   document.head.append(styles);
 
-  // Public product status and updates.
-  function createProductInfoPanel() {
-    if (productInfoPanel) return productInfoPanel;
+  // Use the existing HTML section instead of creating a duplicate.
+  function getProductInfoElements() {
+    productInfoPanel = $('ownsProductInfo');
 
-    const container = document.querySelector('.product-copy');
-
-    if (!container) return null;
-
-    productInfoPanel = document.createElement('section');
-    productInfoPanel.id = 'ownsProductInfo';
-    productInfoPanel.className = 'owns-product-info';
-    productInfoPanel.innerHTML = `
-      <h3>Rob Run Status</h3>
-      <div id="ownsPublicStatus">
-        <small>Loading product status...</small>
-      </div>
-      <div class="owns-product-updates">
-        <h4>Latest Updates</h4>
-        <div id="ownsPublicUpdates">
-          <small>Loading updates...</small>
-        </div>
-      </div>
-    `;
-
-    container.append(productInfoPanel);
-
-    return productInfoPanel;
+    return {
+      panel: productInfoPanel,
+      status: $('ownsPublicStatus'),
+      updates: $('ownsPublicUpdates'),
+      detailStatus: $('ownsDetailStatus')
+    };
   }
 
   function formatDate(value) {
@@ -275,12 +256,24 @@
   }
 
   async function loadPublicProductInfo() {
-    createProductInfoPanel();
+    if (productRefreshBusy) return;
 
-    if (!productInfoPanel || !API) return;
+    const elements = getProductInfoElements();
 
-    const statusBox = $('ownsPublicStatus');
-    const updatesBox = $('ownsPublicUpdates');
+    if (!elements.panel || !elements.status || !elements.updates) return;
+
+    if (!API) {
+      elements.status.textContent = 'API not configured';
+
+      if (elements.detailStatus) {
+        elements.detailStatus.textContent = 'Unavailable';
+      }
+
+      elements.updates.textContent = 'Updates are unavailable.';
+      return;
+    }
+
+    productRefreshBusy = true;
 
     try {
       const response = await fetch(`${API}/api/product`, {
@@ -312,64 +305,78 @@
         }
       };
 
-      const currentStatus = statusInfo[status] || statusInfo.online;
+      const currentStatus = statusInfo[status] || {
+        label: 'Unknown',
+        className: 'offline'
+      };
 
-      statusBox.innerHTML = `
-        <div class="owns-product-status">
-          <span class="owns-status-badge ${currentStatus.className}">
-            ${currentStatus.label}
-          </span>
-          <small>
-            ${data.updated_at
-              ? `Last updated: ${escapeHtml(formatDate(data.updated_at))}`
-              : 'Live product status'}
-          </small>
-        </div>
-      `;
+      elements.status.className =
+        `owns-status-badge ${currentStatus.className}`.trim();
+
+      elements.status.textContent = currentStatus.label;
+
+      if (elements.detailStatus) {
+        elements.detailStatus.textContent = currentStatus.label;
+        elements.detailStatus.className =
+          `available ${currentStatus.className}`.trim();
+      }
 
       const updates = Array.isArray(data.updates)
         ? data.updates
         : [];
 
       if (!updates.length) {
-        updatesBox.innerHTML = `
+        elements.updates.innerHTML = `
           <p class="owns-no-updates">No updates published yet.</p>
         `;
-        return;
+      } else {
+        elements.updates.innerHTML = updates.map(update => `
+          <article class="owns-update-entry">
+            <b>${escapeHtml(update.title)}</b>
+            <p>${escapeHtml(update.description)}</p>
+            <small>${escapeHtml(formatDate(update.created_at))}</small>
+          </article>
+        `).join('');
       }
 
-      updatesBox.innerHTML = updates.map(update => `
-        <article class="owns-update-entry">
-          <b>${escapeHtml(update.title)}</b>
-          <p>${escapeHtml(update.description)}</p>
-          <small>${escapeHtml(formatDate(update.created_at))}</small>
-        </article>
-      `).join('');
+      const lastUpdated = data.updated_at
+        ? formatDate(data.updated_at)
+        : '';
+
+      elements.status.title = lastUpdated
+        ? `Last updated: ${lastUpdated}`
+        : 'Live product status';
 
     } catch (error) {
-      statusBox.innerHTML = `
-        <small>Product status is temporarily unavailable.</small>
-      `;
+      elements.status.textContent = 'Status unavailable';
 
-      updatesBox.innerHTML = `
+      if (elements.detailStatus) {
+        elements.detailStatus.textContent = 'Unavailable';
+      }
+
+      elements.updates.innerHTML = `
         <p class="owns-no-updates">
           Updates are temporarily unavailable.
         </p>
       `;
+    } finally {
+      productRefreshBusy = false;
     }
   }
 
-  // Create an empty checkout container.
-  // No old login or registration form is created here.
+  // Create checkout container.
   function createPanel() {
     if (panel) return panel;
+
+    const container = document.querySelector('.product-copy');
+    if (!container) return null;
 
     panel = document.createElement('section');
     panel.id = 'ownsAccount';
     panel.className = 'owns-panel';
     panel.hidden = true;
 
-    document.querySelector('.product-copy').append(panel);
+    container.append(panel);
 
     return panel;
   }
@@ -405,7 +412,6 @@
     return data;
   }
 
-  // Ask the shared account system to open its login screen.
   function openLogin() {
     if (window.OWNS_ACCOUNT?.open) {
       window.OWNS_ACCOUNT.open('login');
@@ -415,7 +421,6 @@
     notice('Please sign in from the account button on the homepage.', 'error');
   }
 
-  // Verify the existing homepage account.
   async function verifyAccount() {
     token = getToken();
 
@@ -442,9 +447,10 @@
     }
   }
 
-  // Display checkout and order history.
   async function renderCheckout() {
     createPanel();
+
+    if (!panel) return;
 
     const valid = await verifyAccount();
 
@@ -542,7 +548,6 @@
     });
   }
 
-  // Submit a new order.
   async function submitOrder(event) {
     event.preventDefault();
 
@@ -569,10 +574,7 @@
         body: formData
       });
 
-      notice(
-        'Your order was submitted successfully.',
-        'success'
-      );
+      notice('Your order was submitted successfully.', 'success');
 
       form.reset();
 
@@ -589,7 +591,6 @@
     }
   }
 
-  // Load the logged-in customer's orders.
   async function loadOrders() {
     const list = $('ownsOrders');
 
@@ -619,18 +620,12 @@
 
         item.innerHTML = `
           <b>Rob Run · ${escapeHtml(order.plan_name)}</b>
-
           <br>
-
           <small>
             ${escapeHtml(order.amount)} SAR ·
-            ${escapeHtml(new Date(order.created_at).toLocaleString())}
+            ${escapeHtml(formatDate(order.created_at))}
           </small>
-
-          <p>
-            Status:
-            <b>${escapeHtml(status)}</b>
-          </p>
+          <p>Status: <b>${escapeHtml(status)}</b></p>
         `;
 
         if (order.status === 'approved') {
@@ -667,7 +662,7 @@
             const expiry = document.createElement('p');
 
             expiry.textContent =
-              `Subscription expires: ${new Date(order.expires_at).toLocaleString()}`;
+              `Subscription expires: ${formatDate(order.expires_at)}`;
 
             item.append(expiry);
           }
@@ -677,13 +672,10 @@
       }
 
     } catch (error) {
-      list.innerHTML = `
-        <p>${escapeHtml(error.message)}</p>
-      `;
+      list.innerHTML = `<p>${escapeHtml(error.message)}</p>`;
     }
   }
 
-  // Update displayed total.
   function updateTotal() {
     const total = $('ownsTotal');
 
@@ -704,14 +696,18 @@
       selectedPrice = Number(plan.dataset.price);
       selectedName = plan.dataset.name;
 
-      $('priceValue').textContent = `${selectedPrice} SAR`;
+      const priceValue = $('priceValue');
+
+      if (priceValue) {
+        priceValue.textContent = `${selectedPrice} SAR`;
+      }
 
       updateTotal();
     });
   });
 
   // Quantity controls.
-  $('minus').addEventListener('click', () => {
+  $('minus')?.addEventListener('click', () => {
     quantity = Math.max(1, quantity - 1);
 
     $('quantity').textContent = quantity;
@@ -719,7 +715,7 @@
     updateTotal();
   });
 
-  $('plus').addEventListener('click', () => {
+  $('plus')?.addEventListener('click', () => {
     quantity = Math.min(99, quantity + 1);
 
     $('quantity').textContent = quantity;
@@ -728,7 +724,7 @@
   });
 
   // Purchase button.
-  $('buyNow').addEventListener('click', async () => {
+  $('buyNow')?.addEventListener('click', async () => {
     token = getToken();
 
     if (!token) {
@@ -740,7 +736,7 @@
   });
 
   // Add to cart button.
-  $('addCart').addEventListener('click', async () => {
+  $('addCart')?.addEventListener('click', async () => {
     token = getToken();
 
     if (!token) {
@@ -751,7 +747,7 @@
     await renderCheckout();
   });
 
-  // React to login/logout from the homepage account system.
+  // React to login/logout.
   window.addEventListener('owns:authchange', async () => {
     token = getToken();
 
@@ -771,22 +767,17 @@
     }
   });
 
-  // Load public product status and updates immediately.
+  // Initial public status and updates.
   loadPublicProductInfo();
 
-  // Refresh orders and public product information.
+  // Refresh public product data and visible orders.
   window.setInterval(() => {
-    if (
-      token &&
-      panel &&
-      !panel.hidden &&
-      document.visibilityState === 'visible'
-    ) {
-      loadOrders();
-    }
+    if (document.visibilityState !== 'visible') return;
 
-    if (document.visibilityState === 'visible') {
-      loadPublicProductInfo();
+    loadPublicProductInfo();
+
+    if (token && panel && !panel.hidden) {
+      loadOrders();
     }
   }, 15000);
 
