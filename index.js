@@ -1,35 +1,618 @@
+
 require('dotenv').config();
-const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');
-const express=require('express');const helmet=require('helmet');const multer=require('multer');const jwt=require('jsonwebtoken');const rateLimit=require('express-rate-limit');
-const db=require('./db');
-const required=['DISCORD_CLIENT_ID','DISCORD_CLIENT_SECRET','DISCORD_REDIRECT_URI','ADMIN_DISCORD_IDS','JWT_SECRET','FRONTEND_URL','FRONTEND_RETURN_URL'];
-const missing=required.filter(k=>!process.env[k]||process.env[k].startsWith('PUT_')||process.env[k].startsWith('REPLACE_')||process.env[k].includes('YOUR-BOT-HOST'));
-if(missing.length){console.error('Missing .env settings: '+missing.join(', '));process.exit(1)}
-if(process.env.JWT_SECRET.length<32){console.error('JWT_SECRET must be at least 32 characters');process.exit(1)}
-const admins=new Set(process.env.ADMIN_DISCORD_IDS.split(',').map(x=>x.trim()).filter(Boolean));
-const uploadDir=path.resolve(process.env.UPLOAD_DIR||'./private-uploads');fs.mkdirSync(uploadDir,{recursive:true});
-const app=express();const states=new Map();const limiter=rateLimit({windowMs:60000,limit:60,standardHeaders:true,legacyHeaders:false});
-app.use(helmet({crossOriginResourcePolicy:{policy:'cross-origin'},contentSecurityPolicy:{directives:{defaultSrc:["'self'"],imgSrc:["'self'",'data:','https:'],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'https://fonts.gstatic.com'],scriptSrc:["'self'","'unsafe-inline'"],connectSrc:["'self'",'https:']}}}));
-app.use(express.json({limit:'100kb'}));
-app.use((req,res,next)=>{const origin=req.headers.origin;if(origin&&origin===process.env.FRONTEND_URL){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');}if(req.method==='OPTIONS')return res.sendStatus(204);next()});
-app.use('/api',limiter);
-const storage=multer.diskStorage({destination:(req,file,cb)=>cb(null,uploadDir),filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())});
-const upload=multer({storage,limits:{fileSize:(Number(process.env.MAX_RECEIPT_MB)||6)*1024*1024},fileFilter:(req,file,cb)=>{const ok=['image/jpeg','image/png','image/webp','application/pdf'].includes(file.mimetype);cb(ok?null:new Error('Receipt must be JPG, PNG, WEBP, or PDF.'),ok)}});
-function sign(user){return jwt.sign({sub:user.id,username:user.username,avatar:user.avatar||null},process.env.JWT_SECRET,{expiresIn:'7d',issuer:'owns-store'})}
-function auth(req,res,next){try{const h=req.headers.authorization||'';if(!h.startsWith('Bearer '))throw Error();req.user=jwt.verify(h.slice(7),process.env.JWT_SECRET,{issuer:'owns-store'});next()}catch{return res.status(401).json({error:'انتهت الجلسة، سجل دخولك من جديد.'})}}
-function admin(req,res,next){if(!admins.has(String(req.user.sub)))return res.status(403).json({error:'غير مصرح لك بفتح لوحة الإدارة.'});next()}
-function validHttps(v){try{return new URL(v).protocol==='https:'}catch{return false}}
-app.get('/health',(req,res)=>res.json({ok:true,service:'OWNS Orders API'}));
-app.get('/api/auth/discord',(req,res)=>{const nextPage=req.query.next==='admin'?'admin':'store';const state=crypto.randomBytes(32).toString('hex');states.set(state,{time:Date.now(),nextPage});for(const [k,v] of states)if(Date.now()-v.time>600000)states.delete(k);const u=new URL('https://discord.com/oauth2/authorize');u.searchParams.set('client_id',process.env.DISCORD_CLIENT_ID);u.searchParams.set('response_type','code');u.searchParams.set('redirect_uri',process.env.DISCORD_REDIRECT_URI);u.searchParams.set('scope','identify');u.searchParams.set('state',state);res.redirect(u.toString())});
-app.get('/api/auth/discord/callback',async(req,res)=>{const {code,state,error}=req.query;const record=states.get(String(state||''));if(error||!code||!record||Date.now()-record.time>600000)return res.status(400).send('Discord login failed. Return to OWNS and try again.');states.delete(String(state));try{const body=new URLSearchParams({client_id:process.env.DISCORD_CLIENT_ID,client_secret:process.env.DISCORD_CLIENT_SECRET,grant_type:'authorization_code',code,redirect_uri:process.env.DISCORD_REDIRECT_URI});const tr=await fetch('https://discord.com/api/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});if(!tr.ok)throw Error('Token exchange failed');const td=await tr.json();const ur=await fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+td.access_token}});if(!ur.ok)throw Error('User lookup failed');const user=await ur.json();const token=sign(user);const target=record.nextPage==='admin'?process.env.ADMIN_FRONTEND_URL:process.env.FRONTEND_RETURN_URL;res.redirect(target+'#token='+encodeURIComponent(token))}catch(e){console.error('OAuth:',e.message);res.status(502).send('Could not complete Discord login.')}});
-app.get('/api/me',auth,(req,res)=>res.json({user:{id:req.user.sub,username:req.user.username,avatar:req.user.avatar}}));
-app.get('/api/me/orders',auth,(req,res)=>{const orders=db.prepare('SELECT id,plan_name,quantity,amount,status,license_key,download_url,youtube_url,created_at,expires_at FROM orders WHERE discord_id=? ORDER BY created_at DESC LIMIT 30').all(req.user.sub);res.json({orders})});
-app.post('/api/orders',auth,(req,res,next)=>upload.single('receipt')(req,res,e=>{if(e)return res.status(400).json({error:e.message});next()}),(req,res)=>{try{if(!req.file)return res.status(400).json({error:'ارفع إيصال التحويل أولاً.'});const fullName=String(req.body.full_name||'').trim();const plan=String(req.body.plan_name||'');const quantity=Math.max(1,Math.min(99,Number.parseInt(req.body.quantity,10)||1));const plans={'1 day':{days:1,price:24},'3 days':{days:3,price:42}};if(fullName.length<3||fullName.length>100||!plans[plan]){fs.unlink(req.file.path,()=>{});return res.status(400).json({error:'بيانات الطلب غير صحيحة.'})}const p=plans[plan],id=crypto.randomUUID(),created=new Date().toISOString();db.prepare(`INSERT INTO orders(id,discord_id,discord_username,full_name,plan_name,duration_days,quantity,amount,receipt_path,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,'pending',?)`).run(id,req.user.sub,req.user.username,fullName,plan,p.days*quantity,quantity,p.price*quantity,req.file.path,created);res.status(201).json({ok:true,order_id:id,status:'pending'})}catch(e){console.error('Create order:',e);res.status(500).json({error:'تعذر تسجيل الطلب.'})}});
-// Admin-only order data. Never returns the license key to the admin dashboard after delivery.
-app.get('/api/admin/orders',auth,admin,(req,res)=>{const orders=db.prepare(`SELECT id,discord_id,discord_username,full_name,plan_name,duration_days,quantity,amount,status,created_at,expires_at,receipt_path FROM orders ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 300`).all();res.json({orders:orders.map(({receipt_path,...o})=>({...o,receipt_url:'/api/admin/orders/'+o.id+'/receipt'}))})});
-app.get('/api/admin/orders/:id/receipt',auth,admin,(req,res)=>{const o=db.prepare('SELECT receipt_path FROM orders WHERE id=?').get(req.params.id);if(!o||!o.receipt_path)return res.sendStatus(404);const p=path.resolve(o.receipt_path);if(!p.startsWith(uploadDir+path.sep)||!fs.existsSync(p))return res.sendStatus(404);res.setHeader('Cache-Control','private, no-store');res.sendFile(p)});
-app.post('/api/admin/orders/:id/approve',auth,admin,(req,res)=>{const o=db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);if(!o)return res.sendStatus(404);if(o.status!=='pending')return res.status(409).json({error:'تمت معالجة هذا الطلب مسبقاً.'});const license=String(req.body.license_key||'').trim(),download=String(req.body.download_url||'').trim(),youtube=String(req.body.youtube_url||'').trim();if(license.length<3||license.length>200||!validHttps(download)||(youtube&&!validHttps(youtube)))return res.status(400).json({error:'أدخل License صحيحاً وروابط HTTPS صالحة.'});const expires=new Date(Date.now()+o.duration_days*86400000).toISOString();const result=db.prepare("UPDATE orders SET status='approved',license_key=?,download_url=?,youtube_url=?,expires_at=? WHERE id=? AND status='pending'").run(license,download,youtube||null,expires,o.id);if(!result.changes)return res.status(409).json({error:'تمت معالجة الطلب من قبل.'});res.json({ok:true,status:'approved'})});
-app.post('/api/admin/orders/:id/reject',auth,admin,(req,res)=>{const r=db.prepare("UPDATE orders SET status='rejected' WHERE id=? AND status='pending'").run(req.params.id);if(!r.changes)return res.status(409).json({error:'الطلب غير موجود أو تمت معالجته.'});res.json({ok:true,status:'rejected'})});
-app.use((err,req,res,next)=>{console.error(err.message);res.status(400).json({error:err.message||'Bad request'})});
-const port=Number(process.env.PORT)||3000;app.listen(port,()=>console.log('OWNS Orders API listening on '+port));
-process.on('SIGINT',()=>{db.close();process.exit(0)});process.on('SIGTERM',()=>{db.close();process.exit(0)});
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const express = require('express');
+const helmet = require('helmet');
+const multer = require('multer');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const rateLimit = require('express-rate-limit');
+
+const db = require('./db');
+
+const app = express();
+
+app.set('trust proxy', 1);
+
+const PORT = Number(process.env.PORT || 3000);
+const JWT_SECRET = process.env.JWT_SECRET;
+const FRONTEND_URL = process.env.FRONTEND_URL;
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'ownsadmin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+
+const UPLOAD_DIR = path.resolve(
+  process.env.UPLOAD_DIR || './private-uploads'
+);
+
+const MAX_RECEIPT_MB = Number(process.env.MAX_RECEIPT_MB || 6);
+
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters.');
+}
+
+if (!FRONTEND_URL) {
+  throw new Error('FRONTEND_URL is required.');
+}
+
+if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
+  throw new Error('ADMIN_PASSWORD must be at least 12 characters.');
+}
+
+if (!/^[A-Za-z0-9_]{3,24}$/.test(ADMIN_USERNAME)) {
+  throw new Error('ADMIN_USERNAME must be 3-24 letters, numbers or underscores.');
+}
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+
+  if (origin && origin === FRONTEND_URL) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type'
+  );
+
+  res.setHeader(
+    'Access-Control-Allow-Methods',
+    'GET, POST, OPTIONS'
+  );
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+
+  next();
+});
+
+app.use(express.json({ limit: '100kb' }));
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many attempts. Please try again later.' }
+});
+
+const orderLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false
+});
+
+const plans = {
+  '1 day': { duration_days: 1, price: 24 },
+  '3 days': { duration_days: 3, price: 42 }
+};
+
+function createToken(user) {
+  return jwt.sign(
+    {
+      sub: user.id,
+      username: user.username
+    },
+    JWT_SECRET,
+    {
+      expiresIn: '7d',
+      issuer: 'owns-store'
+    }
+  );
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    username: user.username,
+    role: user.role
+  };
+}
+
+function auth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ')
+    ? header.slice(7)
+    : '';
+
+  if (!token) {
+    return res.status(401).json({ error: 'Please log in.' });
+  }
+
+  try {
+    const payload = jwt.verify(token, JWT_SECRET, {
+      issuer: 'owns-store'
+    });
+
+    const user = db.prepare(
+      'SELECT id, username, role FROM users WHERE id = ?'
+    ).get(payload.sub);
+
+    if (!user) {
+      return res.status(401).json({ error: 'Account not found.' });
+    }
+
+    req.user = user;
+    next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired session.' });
+  }
+}
+
+function admin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required.' });
+  }
+
+  next();
+}
+
+function asyncRoute(handler) {
+  return (req, res, next) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+  };
+}
+
+// Create or update the administrator account.
+async function bootstrapAdmin() {
+  const username = ADMIN_USERNAME.trim();
+  const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 12);
+
+  const existing = db.prepare(
+    'SELECT id FROM users WHERE username = ?'
+  ).get(username);
+
+  if (existing) {
+    db.prepare(`
+      UPDATE users
+      SET password_hash = ?, role = 'admin'
+      WHERE id = ?
+    `).run(passwordHash, existing.id);
+
+    console.log('OWNS admin account updated.');
+  } else {
+    db.prepare(`
+      INSERT INTO users (id, username, password_hash, role, created_at)
+      VALUES (?, ?, ?, 'admin', ?)
+    `).run(
+      crypto.randomUUID(),
+      username,
+      passwordHash,
+      new Date().toISOString()
+    );
+
+    console.log('OWNS admin account created.');
+  }
+}
+
+const allowedMimeTypes = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf'
+]);
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, UPLOAD_DIR);
+  },
+
+  filename: (req, file, cb) => {
+    const extension = path.extname(file.originalname).toLowerCase();
+    cb(null, `${crypto.randomUUID()}${extension}`);
+  }
+});
+
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: MAX_RECEIPT_MB * 1024 * 1024
+  },
+  fileFilter: (req, file, cb) => {
+    if (!allowedMimeTypes.has(file.mimetype)) {
+      return cb(new Error('Only JPG, PNG, WEBP and PDF receipts are allowed.'));
+    }
+
+    cb(null, true);
+  }
+});
+
+function validHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+// Health check
+app.get('/health', (req, res) => {
+  res.json({
+    ok: true,
+    service: 'OWNS API',
+    accounts: true
+  });
+});
+
+// Register
+app.post('/api/auth/register', authLimiter, asyncRoute(async (req, res) => {
+  const username = String(req.body.username || '').trim();
+  const password = String(req.body.password || '');
+
+  if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) {
+    return res.status(400).json({
+      error: 'Username must be 3-24 characters using letters, numbers or underscores.'
+    });
+  }
+
+  if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+    return res.status(400).json({
+      error: 'Password must be at least 8 characters and no more than 72 bytes.'
+    });
+  }
+
+  if (username.toLowerCase() === ADMIN_USERNAME.toLowerCase()) {
+    return res.status(409).json({
+      error: 'This username is reserved.'
+    });
+  }
+
+  const existing = db.prepare(
+    'SELECT id FROM users WHERE username = ?'
+  ).get(username);
+
+  if (existing) {
+    return res.status(409).json({
+      error: 'Username is already taken.'
+    });
+  }
+
+  const id = crypto.randomUUID();
+  const passwordHash = await bcrypt.hash(password, 12);
+
+  try {
+    db.prepare(`
+      INSERT INTO users (id, username, password_hash, role, created_at)
+      VALUES (?, ?, ?, 'customer', ?)
+    `).run(
+      id,
+      username,
+      passwordHash,
+      new Date().toISOString()
+    );
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return res.status(409).json({
+        error: 'Username is already taken.'
+      });
+    }
+
+    throw error;
+  }
+
+  const user = db.prepare(
+    'SELECT id, username, role FROM users WHERE id = ?'
+  ).get(id);
+
+  res.status(201).json({
+    ok: true,
+    token: createToken(user),
+    user: publicUser(user)
+  });
+}));
+
+// Login
+app.post('/api/auth/login', authLimiter, asyncRoute(async (req, res) => {
+  const username = String(req.body.username || '').trim();
+  const password = String(req.body.password || '');
+
+  const user = db.prepare(
+    'SELECT * FROM users WHERE username = ?'
+  ).get(username);
+
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    return res.status(401).json({
+      error: 'Incorrect username or password.'
+    });
+  }
+
+  res.json({
+    ok: true,
+    token: createToken(user),
+    user: publicUser(user)
+  });
+}));
+
+// Current account
+app.get('/api/me', auth, (req, res) => {
+  res.json({
+    user: publicUser(req.user)
+  });
+});
+
+// Customer orders
+app.get('/api/me/orders', auth, (req, res) => {
+  const orders = db.prepare(`
+    SELECT
+      id, full_name, plan_name, duration_days, quantity,
+      amount, status, created_at, expires_at,
+      license_key, download_url, youtube_url
+    FROM orders
+    WHERE user_id = ?
+    ORDER BY created_at DESC
+  `).all(req.user.id);
+
+  res.json({ orders });
+});
+
+// Create order
+app.post(
+  '/api/orders',
+  auth,
+  orderLimiter,
+  upload.single('receipt'),
+  (req, res, next) => {
+    try {
+      const fullName = String(req.body.full_name || '').trim();
+      const planName = String(req.body.plan_name || '').trim();
+      const quantity = Number(req.body.quantity);
+      const plan = plans[planName];
+
+      if (!fullName || fullName.length > 100) {
+        return res.status(400).json({
+          error: 'Please enter a valid full name.'
+        });
+      }
+
+      if (!plan) {
+        return res.status(400).json({
+          error: 'Invalid purchase plan.'
+        });
+      }
+
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+        return res.status(400).json({
+          error: 'Quantity must be between 1 and 99.'
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          error: 'Please upload your payment receipt.'
+        });
+      }
+
+      const id = crypto.randomUUID();
+      const amount = plan.price * quantity;
+
+      db.prepare(`
+        INSERT INTO orders (
+          id,
+          user_id,
+          discord_id,
+          discord_username,
+          full_name,
+          plan_name,
+          duration_days,
+          quantity,
+          amount,
+          receipt_path,
+          status,
+          created_at
+        )
+        VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+      `).run(
+        id,
+        req.user.id,
+        req.user.username,
+        fullName,
+        planName,
+        plan.duration_days,
+        quantity,
+        amount,
+        req.file.path,
+        new Date().toISOString()
+      );
+
+      res.status(201).json({
+        ok: true,
+        order: {
+          id,
+          status: 'pending',
+          amount
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Admin order list
+app.get('/api/admin/orders', auth, admin, (req, res) => {
+  const orders = db.prepare(`
+    SELECT
+      o.id,
+      o.user_id,
+      o.discord_id,
+      o.discord_username,
+      u.username AS account_username,
+      o.full_name,
+      o.plan_name,
+      o.duration_days,
+      o.quantity,
+      o.amount,
+      o.status,
+      o.created_at,
+      o.expires_at,
+      '/api/admin/orders/' || o.id || '/receipt' AS receipt_url
+    FROM orders o
+    LEFT JOIN users u ON u.id = o.user_id
+    ORDER BY o.created_at DESC
+  `).all();
+
+  res.json({ orders });
+});
+
+// View receipt (admin only)
+app.get('/api/admin/orders/:id/receipt', auth, admin, (req, res) => {
+  const order = db.prepare(
+    'SELECT receipt_path FROM orders WHERE id = ?'
+  ).get(req.params.id);
+
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+
+  const receiptPath = path.resolve(order.receipt_path);
+
+  if (
+    !receiptPath.startsWith(UPLOAD_DIR + path.sep) ||
+    !fs.existsSync(receiptPath)
+  ) {
+    return res.status(404).json({ error: 'Receipt file not found.' });
+  }
+
+  res.sendFile(receiptPath);
+});
+
+// Approve order
+app.post('/api/admin/orders/:id/approve', auth, admin, (req, res) => {
+  const licenseKey = String(req.body.license_key || '').trim();
+  const downloadUrl = String(req.body.download_url || '').trim();
+  const youtubeUrl = String(req.body.youtube_url || '').trim();
+
+  if (!licenseKey || licenseKey.length > 500) {
+    return res.status(400).json({
+      error: 'A valid license key is required.'
+    });
+  }
+
+  if (!validHttpUrl(downloadUrl)) {
+    return res.status(400).json({
+      error: 'A valid download URL is required.'
+    });
+  }
+
+  if (youtubeUrl && !validHttpUrl(youtubeUrl)) {
+    return res.status(400).json({
+      error: 'The YouTube URL is invalid.'
+    });
+  }
+
+  const order = db.prepare(
+    'SELECT id, status, duration_days FROM orders WHERE id = ?'
+  ).get(req.params.id);
+
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+
+  if (order.status !== 'pending') {
+    return res.status(409).json({
+      error: 'This order has already been processed.'
+    });
+  }
+
+  const expiresAt = new Date(
+    Date.now() + order.duration_days * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  const result = db.prepare(`
+    UPDATE orders
+    SET
+      status = 'approved',
+      license_key = ?,
+      download_url = ?,
+      youtube_url = ?,
+      expires_at = ?
+    WHERE id = ? AND status = 'pending'
+  `).run(
+    licenseKey,
+    downloadUrl,
+    youtubeUrl || null,
+    expiresAt,
+    order.id
+  );
+
+  if (!result.changes) {
+    return res.status(409).json({
+      error: 'This order has already been processed.'
+    });
+  }
+
+  res.json({
+    ok: true,
+    status: 'approved'
+  });
+});
+
+// Reject order
+app.post('/api/admin/orders/:id/reject', auth, admin, (req, res) => {
+  const result = db.prepare(`
+    UPDATE orders
+    SET status = 'rejected'
+    WHERE id = ? AND status = 'pending'
+  `).run(req.params.id);
+
+  if (!result.changes) {
+    return res.status(404).json({
+      error: 'Pending order not found.'
+    });
+  }
+
+  res.json({
+    ok: true,
+    status: 'rejected'
+  });
+});
+
+// Error handler
+app.use((error, req, res, next) => {
+  console.error('OWNS API error:', error);
+
+  if (req.file && error) {
+    // Uploaded files are private and are never served publicly.
+  }
+
+  if (error instanceof multer.MulterError) {
+    return res.status(400).json({
+      error: error.code === 'LIMIT_FILE_SIZE'
+        ? `Receipt must be smaller than ${MAX_RECEIPT_MB} MB.`
+        : 'Receipt upload failed.'
+    });
+  }
+
+  if (error.message && error.message.includes('Only JPG')) {
+    return res.status(400).json({ error: error.message });
+  }
+
+  res.status(500).json({
+    error: 'An internal server error occurred.'
+  });
+});
+
+// Start
+bootstrapAdmin()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`OWNS API running on port ${PORT}`);
+    });
+  })
+  .catch(error => {
+    console.error('Failed to initialize OWNS:', error);
+    process.exit(1);
+  });
