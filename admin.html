@@ -1,1 +1,244 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="theme-color" content="#08080d"><title>OWNS · لوحة الإدارة</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="admin.css"></head><body><div class="ambient"></div><header><a class="brand" href="index.html"><span class="mark">O</span><span>OWNS <small>CONTROL</small></span></a><div class="head-actions"><span id="live">● غير متصل</span><button id="logout" class="ghost" hidden>تسجيل خروج</button></div></header><main><section id="gate" class="gate"><div class="lock">⌑</div><p class="eyebrow">PRIVATE ADMIN AREA</p><h1>لوحة تحكم <em>OWNS</em></h1><p>سجّل دخولك بحساب Discord المصرّح له لإدارة الطلبات.</p><button id="login" class="primary">الدخول عبر Discord <b>↗</b></button><small>الوصول محمي بهوية Discord وصلاحية إدارية محفوظة على الخادم.</small></section><section id="dashboard" hidden><div class="welcome"><div><p class="eyebrow">ORDER MANAGEMENT</p><h1>إدارة <em>الطلبات</em></h1><p id="adminName">مرحباً</p></div><div class="stats"><div><b id="pendingCount">0</b><small>قيد المراجعة</small></div><div><b id="doneCount">0</b><small>تمت معالجتها</small></div></div></div><div class="toolbar"><div><b>كل الطلبات</b><small>تحديث تلقائي كل 5 ثوانٍ</small></div><button id="refresh" class="ghost">↻ تحديث الآن</button></div><div id="orders" class="orders"><div class="empty">جاري تحميل الطلبات…</div></div></section></main><div id="modal" class="modal" hidden><div class="modal-card"><button id="closeModal" class="close">×</button><p class="eyebrow">APPROVE ORDER</p><h2>تسليم المنتج</h2><p class="muted">أدخل بيانات التسليم. مفتاح الترخيص سيظهر لصاحب الطلب فقط.</p><form id="approveForm"><input type="hidden" id="orderId"><label>License Key<input id="license" required maxlength="200" autocomplete="off" placeholder="أدخل مفتاح الترخيص"></label><label>رابط تحميل التطبيق<input id="download" type="url" required placeholder="https://..."></label><label>رابط فيديو الشرح <small>(اختياري)</small><input id="youtube" type="url" placeholder="https://youtube.com/..."></label><div class="modal-actions"><button type="submit" class="primary">تأكيد القبول وتسليم الطلب</button><button type="button" id="cancelModal" class="ghost">إلغاء</button></div></form></div></div><div id="toast" role="status"></div><script src="config.js"></script><script src="admin.js"></script></body></html>
+
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="theme-color" content="#08080d">
+
+  <title>OWNS · لوحة الإدارة</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="admin.css">
+
+  <style>
+    .login-fields {
+      width: 100%;
+      max-width: 390px;
+      margin: 25px auto 15px;
+      display: grid;
+      gap: 13px;
+      text-align: right;
+    }
+
+    .login-fields label {
+      display: grid;
+      gap: 8px;
+      font-size: 14px;
+      color: #d8d3e5;
+    }
+
+    .login-fields input {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 15px;
+      border: 1px solid rgba(170,130,255,.2);
+      border-radius: 10px;
+      background: #111019;
+      color: #fff;
+      font: inherit;
+      outline: none;
+      box-sizing: border-box;
+    }
+
+    .login-fields input:focus {
+      border-color: #9c6cff;
+      box-shadow: 0 0 0 3px rgba(156,108,255,.12);
+    }
+
+    #login {
+      width: 100%;
+      max-width: 390px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="ambient"></div>
+
+  <header>
+    <a class="brand" href="index.html">
+      <span class="mark">O</span>
+      <span>OWNS <small>CONTROL</small></span>
+    </a>
+
+    <div class="head-actions">
+      <span id="live">● غير متصل</span>
+      <button id="logout" class="ghost" hidden>تسجيل خروج</button>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- Login -->
+    <section id="gate" class="gate">
+
+      <div class="lock">⌑</div>
+
+      <p class="eyebrow">PRIVATE ADMIN AREA</p>
+
+      <h1>لوحة تحكم <em>OWNS</em></h1>
+
+      <p>سجّل الدخول باستخدام حساب إدارة OWNS.</p>
+
+      <div class="login-fields">
+
+        <label>
+          اسم المستخدم
+          <input
+            id="username"
+            type="text"
+            placeholder="Username"
+            autocomplete="username"
+            maxlength="24"
+            required
+          >
+        </label>
+
+        <label>
+          كلمة المرور
+          <input
+            id="password"
+            type="password"
+            placeholder="Password"
+            autocomplete="current-password"
+            required
+          >
+        </label>
+
+      </div>
+
+      <button id="login" class="primary">
+        تسجيل الدخول <b>↗</b>
+      </button>
+
+      <small>
+        الوصول محمي بنظام حسابات وصلاحيات OWNS.
+      </small>
+
+    </section>
+
+    <!-- Dashboard -->
+    <section id="dashboard" hidden>
+
+      <div class="welcome">
+
+        <div>
+          <p class="eyebrow">ORDER MANAGEMENT</p>
+          <h1>إدارة <em>الطلبات</em></h1>
+          <p id="adminName">مرحباً</p>
+        </div>
+
+        <div class="stats">
+          <div>
+            <b id="pendingCount">0</b>
+            <small>قيد المراجعة</small>
+          </div>
+
+          <div>
+            <b id="doneCount">0</b>
+            <small>تمت معالجتها</small>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="toolbar">
+        <div>
+          <b>كل الطلبات</b>
+          <small>تحديث تلقائي كل 5 ثوانٍ</small>
+        </div>
+
+        <button id="refresh" class="ghost">
+          ↻ تحديث الآن
+        </button>
+      </div>
+
+      <div id="orders" class="orders">
+        <div class="empty">جاري تحميل الطلبات…</div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Approve Modal -->
+  <div id="modal" class="modal" hidden>
+
+    <div class="modal-card">
+
+      <button id="closeModal" class="close">×</button>
+
+      <p class="eyebrow">APPROVE ORDER</p>
+
+      <h2>تسليم المنتج</h2>
+
+      <p class="muted">
+        أدخل بيانات التسليم. مفتاح الترخيص سيظهر لصاحب الطلب فقط.
+      </p>
+
+      <form id="approveForm">
+
+        <input type="hidden" id="orderId">
+
+        <label>
+          License Key
+          <input
+            id="license"
+            required
+            maxlength="200"
+            autocomplete="off"
+            placeholder="أدخل مفتاح الترخيص"
+          >
+        </label>
+
+        <label>
+          رابط تحميل التطبيق
+          <input
+            id="download"
+            type="url"
+            required
+            placeholder="https://..."
+          >
+        </label>
+
+        <label>
+          رابط فيديو الشرح <small>(اختياري)</small>
+          <input
+            id="youtube"
+            type="url"
+            placeholder="https://youtube.com/..."
+          >
+        </label>
+
+        <div class="modal-actions">
+
+          <button type="submit" class="primary">
+            تأكيد القبول وتسليم الطلب
+          </button>
+
+          <button type="button" id="cancelModal" class="ghost">
+            إلغاء
+          </button>
+
+        </div>
+
+      </form>
+
+    </div>
+
+  </div>
+
+  <div id="toast" role="status"></div>
+
+  <script src="config.js"></script>
+  <script src="admin.js"></script>
+
+</body>
+</html>
