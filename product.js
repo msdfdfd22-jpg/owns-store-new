@@ -269,12 +269,15 @@
     }
 
     productRefreshBusy = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 60_000);
 
     try {
       const response = await fetch(`${API}/api/product`, {
         method: 'GET',
         credentials: 'omit',
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: controller.signal
       });
 
       const data = await response.json().catch(() => ({}));
@@ -340,8 +343,9 @@
       }
 
       elements.updates.innerHTML =
-        '<p class="owns-no-updates">Updates are temporarily unavailable.</p>';
+        `<p class="owns-no-updates">${error.name === 'AbortError' ? 'The status request timed out. Please refresh the page.' : 'Updates are temporarily unavailable.'}</p>`;
     } finally {
+      window.clearTimeout(timeout);
       productRefreshBusy = false;
     }
   }
