@@ -195,6 +195,22 @@
       border-color: #783342;
     }
 
+    .available {
+      font-weight: 700;
+    }
+
+    .available.unstable {
+      color: #ffc36a;
+    }
+
+    .available.offline {
+      color: #ff7889;
+    }
+
+    .available.unavailable {
+      color: #b8b2c5;
+    }
+
     .owns-product-updates {
       margin-top: 18px;
     }
@@ -262,6 +278,7 @@
 
       if (elements.detailStatus) {
         elements.detailStatus.textContent = 'Unavailable';
+        elements.detailStatus.className = 'available unavailable';
       }
 
       elements.updates.textContent = 'Updates are unavailable.';
@@ -340,6 +357,7 @@
 
       if (elements.detailStatus) {
         elements.detailStatus.textContent = 'Unavailable';
+        elements.detailStatus.className = 'available unavailable';
       }
 
       elements.updates.innerHTML =
