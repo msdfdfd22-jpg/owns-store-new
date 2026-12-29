@@ -1,4 +1,4 @@
-// OWNS home interactions and page transitions.
+// OWNS home interactions, product status, and page transitions.
 (() => {
   const revealTargets = document.querySelectorAll('.hero-copy, .hero-art, .section-heading, .product-card, .feature, .uptime-table, .community-panel, .footer-inner');
   revealTargets.forEach((el, index) => {
@@ -11,6 +11,88 @@
     }), { threshold: 0.12 });
     revealTargets.forEach(el => observer.observe(el));
   } else revealTargets.forEach(el => el.classList.add('is-visible'));
+
+  const config = window.OWNS_CONFIG || {};
+  const apiBase = String(config.API_BASE_URL || '').replace(/\/$/, '');
+  const statusLabels = {
+    online: 'Online',
+    unstable: 'Unstable',
+    offline: 'Offline'
+  };
+
+  function showStatus(element, value, unavailable = false) {
+    if (!element) return;
+    const status = String(value || '').toLowerCase();
+    const label = unavailable ? 'Status unavailable' : (statusLabels[status] || 'Unknown');
+    element.dataset.status = unavailable ? 'unavailable' : (statusLabels[status] ? status : 'unavailable');
+    element.replaceChildren();
+    const dot = document.createElement('i');
+    const text = document.createTextNode(` ${label}`);
+    element.append(dot, text);
+  }
+
+  let productStatusLoading = false;
+
+  async function loadProductStatus() {
+    if (productStatusLoading) return;
+    const homeStatus = document.getElementById('homeProductStatus');
+    const sectionStatus = document.getElementById('statusSectionProductStatus');
+    const updatedAt = document.getElementById('statusLastUpdated');
+    if (!homeStatus && !sectionStatus) return;
+
+    if (!apiBase) {
+      showStatus(homeStatus, '', true);
+      showStatus(sectionStatus, '', true);
+      if (updatedAt) updatedAt.textContent = 'Status service is not configured.';
+      return;
+    }
+
+    productStatusLoading = true;
+    const controller = new AbortController();
+    const wakeMessage = window.setTimeout(() => {
+      if (updatedAt) updatedAt.textContent = 'Checking status… Render may be starting the API.';
+    }, 8_000);
+    const timeout = window.setTimeout(() => controller.abort(), 60_000);
+    try {
+      const response = await fetch(`${apiBase}/api/product`, {
+        method: 'GET',
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.product) {
+        throw new Error(data.error || `Status request failed (${response.status}).`);
+      }
+
+      showStatus(homeStatus, data.product.status);
+      showStatus(sectionStatus, data.product.status);
+      if (updatedAt) {
+        const date = new Date(data.product.updated_at);
+        updatedAt.textContent = Number.isNaN(date.getTime())
+          ? 'Status is up to date.'
+          : `Last updated ${date.toLocaleString()}`;
+      }
+    } catch (error) {
+      console.error('OWNS product status error:', error);
+      showStatus(homeStatus, '', true);
+      showStatus(sectionStatus, '', true);
+      if (updatedAt) {
+        updatedAt.textContent = error.name === 'AbortError'
+          ? 'Status request timed out. Please refresh the page.'
+          : 'Could not load status. Please refresh the page.';
+      }
+    } finally {
+      productStatusLoading = false;
+      window.clearTimeout(wakeMessage);
+      window.clearTimeout(timeout);
+    }
+  }
+
+  loadProductStatus();
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') loadProductStatus();
+  }, 30_000);
 
   document.querySelectorAll('a[href]').forEach(link => {
     const href = link.getAttribute('href');
