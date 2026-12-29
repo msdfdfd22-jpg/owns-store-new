@@ -20,6 +20,19 @@
     offline: 'Offline'
   };
 
+  const statusStyle = document.createElement('style');
+  statusStyle.textContent = `
+    .availability[data-status="online"] { color: #8bd7aa; }
+    .availability[data-status="online"] i { background: #65d99a; box-shadow: 0 0 13px #65d99a; }
+    .availability[data-status="unstable"] { color: #ffc36a; }
+    .availability[data-status="unstable"] i { background: #ffc36a; box-shadow: 0 0 13px #ffc36a; }
+    .availability[data-status="offline"] { color: #ff7889; }
+    .availability[data-status="offline"] i { background: #ff7889; box-shadow: 0 0 13px #ff7889; }
+    .availability[data-status="unavailable"] { color: #b8b2c5; }
+    .availability[data-status="unavailable"] i { background: #b8b2c5; box-shadow: 0 0 13px #b8b2c5; }
+  `;
+  document.head.append(statusStyle);
+
   function showStatus(element, value, unavailable = false) {
     if (!element) return;
     const status = String(value || '').toLowerCase();
