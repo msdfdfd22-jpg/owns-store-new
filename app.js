@@ -19,6 +19,12 @@
     unstable: 'Unstable',
     offline: 'Offline'
   };
+  const statusColors = {
+    online: { bar: '#16b957', glow: '0 0 8px #16b95755' },
+    unstable: { bar: '#ffc36a', glow: '0 0 8px #ffc36a55' },
+    offline: { bar: '#ff596d', glow: '0 0 8px #ff596d55' },
+    unavailable: { bar: '#8c8795', glow: '0 0 8px #8c879555' }
+  };
 
   const statusStyle = document.createElement('style');
   statusStyle.textContent = `
@@ -48,6 +54,11 @@
       bars.dataset.status = stateKey;
       bars.setAttribute('aria-label', `Current product status: ${label}. Historical uptime data is not available.`);
       bars.title = 'These bars show the current status color; they are not daily history.';
+      const colors = statusColors[stateKey];
+      bars.querySelectorAll('i').forEach(bar => {
+        bar.style.setProperty('background-color', colors.bar, 'important');
+        bar.style.setProperty('box-shadow', colors.glow, 'important');
+      });
     });
     element.replaceChildren();
     const dot = document.createElement('i');
