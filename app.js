@@ -30,6 +30,11 @@
     .availability[data-status="offline"] i { background: #ff7889; box-shadow: 0 0 13px #ff7889; }
     .availability[data-status="unavailable"] { color: #b8b2c5; }
     .availability[data-status="unavailable"] i { background: #b8b2c5; box-shadow: 0 0 13px #b8b2c5; }
+    .uptime-bars[data-status="online"] i { background: #16b957; box-shadow: 0 0 8px #16b95755; }
+    .uptime-bars[data-status="unstable"] i { background: #ffc36a; box-shadow: 0 0 8px #ffc36a55; }
+    .uptime-bars[data-status="offline"] i { background: #ff596d; box-shadow: 0 0 8px #ff596d55; }
+    .uptime-bars[data-status="unavailable"] i { background: #8c8795; box-shadow: 0 0 8px #8c879555; }
+    .uptime-bars i { transition: background .2s ease, box-shadow .2s ease; }
   `;
   document.head.append(statusStyle);
 
@@ -37,7 +42,13 @@
     if (!element) return;
     const status = String(value || '').toLowerCase();
     const label = unavailable ? 'Status unavailable' : (statusLabels[status] || 'Unknown');
-    element.dataset.status = unavailable ? 'unavailable' : (statusLabels[status] ? status : 'unavailable');
+    const stateKey = unavailable ? 'unavailable' : (statusLabels[status] ? status : 'unavailable');
+    element.dataset.status = stateKey;
+    document.querySelectorAll('.uptime-bars').forEach(bars => {
+      bars.dataset.status = stateKey;
+      bars.setAttribute('aria-label', `Current product status: ${label}. Historical uptime data is not available.`);
+      bars.title = 'These bars show the current status color; they are not daily history.';
+    });
     element.replaceChildren();
     const dot = document.createElement('i');
     const text = document.createTextNode(` ${label}`);
